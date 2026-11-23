@@ -6968,6 +6968,87 @@ with tab_situacion:
                     detalle_lluvias_parte_alta_str = ", ".join(partes_activas)
             except Exception:
                 pass
+            # ============================================================
+            # MÓDULO OPERATIVO: SIMULADOR DE MIRA Y CONTINGENCIA EN VIVO (SECTOR LAS MAJADAS)
+            # ============================================================
+            ts_maj_reg = row['timestamp'] if ('timestamp' in row and row['timestamp'] is not None) else None
+            horas_lag_ideam = 0.0
+            ts_maj_str = "No disponible"
+            if ts_maj_reg is not None:
+                try:
+                    ts_maj_dt = ts_maj_reg if ts_maj_reg.tzinfo else colombia_tz.localize(ts_maj_reg)
+                    ahora_cot = datetime.now(colombia_tz)
+                    horas_lag_ideam = max(0.0, (ahora_cot - ts_maj_dt).total_seconds() / 3600.0)
+                    ts_maj_str = ts_maj_dt.strftime('%d/%m/%Y %I:%M %p')
+                except Exception:
+                    pass
+
+            if horas_lag_ideam >= 2.0:
+                st.warning(
+                    f"⚠️ **Alerta de Telemetría IDEAM (Estación CNE 0023197700):** Sin nuevos datos oficiales hace "
+                    f"**{horas_lag_ideam:.1f} horas** (Último reporte: **{ts_maj_str}**). "
+                    f"Si el IDEAM no ha entregado datos, active abajo el **Modo Contingencia / Simulador Manual** con la lectura de Mónica."
+                )
+            else:
+                st.success(
+                    f"📡 **Telemetría IDEAM en Línea:** Último reporte oficial recibido el **{ts_maj_str}** "
+                    f"({'hace ' + str(int(horas_lag_ideam*60)) + ' min' if horas_lag_ideam < 1.0 else 'hace ' + str(round(horas_lag_ideam, 1)) + ' h'})."
+                )
+
+            with st.expander("🎛️ SIMULADOR OPERATIVO DE MIRA (Uso en Contingencia o Simulación de Creciente)", expanded=(horas_lag_ideam >= 3.0)):
+                st.markdown(
+                    """
+                    <div style="background: rgba(0, 128, 128, 0.07); padding: 10px 14px; border-radius: 8px; border-left: 4px solid #008080; font-size: 13px; margin-bottom: 10px;">
+                        <strong>Operación en Campo (Nelson):</strong> Si el IDEAM no tiene datos actualizados, este simulador permite ingresar la 
+                        lectura que entrega <strong>Mónica (la lectora de la mira física en el río)</strong> para recalcular en vivo el caudal y el semáforo de 
+                        <strong>Captación Bosconia</strong> en memoria, sin alterar las tablas históricas de BigQuery a la espera de que el IDEAM retransmita su paquete oficial.
+                    </div>
+                    """,
+                    unsafe_allow_html=True
+                )
+                col_sim1, col_sim2 = st.columns([1, 2])
+                with col_sim1:
+                    activar_sim_maj = st.checkbox(
+                        "Activar Modo Manual / Simulador de Mira",
+                        value=False,
+                        key="chk_sim_majadas",
+                        help="Al marcar esta casilla, el caudal de Majadas y el Semáforo hacia Bosconia responderán inmediatamente a la lectura que pongas en el slider."
+                    )
+                
+                if activar_sim_maj:
+                    with col_sim2:
+                        h_mira_sim_input = st.slider(
+                            "📏 Nivel en Mira Física de Mónica (Metros):",
+                            min_value=0.40,
+                            max_value=2.80,
+                            value=float(round(h_m_act, 2)),
+                            step=0.01,
+                            format="%.2f m",
+                            key="slider_mira_nelson",
+                            help="Lectura directa de la regla graduada física en el río reportada por Mónica."
+                        )
+                    
+                    h_m_act = float(h_mira_sim_input)
+                    h_ideam_crudo_act = round(h_m_act + OFFSET_SENSOR_IDEAM_MAJADAS, 2)
+                    q_m3s_act, q_ls_act = calcular_caudal_mira_majadas(h_m_act, aplicar_offset_ideam=False)
+                    q_max_1h_ls = q_ls_act
+                    h_mira_max_1h = h_m_act
+                    origen_maj = "SIMULACION_MANUAL_MIRA_NELSON_EN_VIVO"
+                    es_fews_vivo = False
+
+                    st.markdown(
+                        f"""
+                        <div style="background: rgba(255, 165, 0, 0.12); border: 1px solid #FFA500; border-radius: 8px; padding: 10px 14px; margin-top: 8px; font-size: 13px;">
+                            🟠 <strong>Simulación Activa en Pantalla:</strong><br>
+                            • <strong>Lectura Mira Física (Mónica):</strong> <code>{h_m_act:.2f} m</code><br>
+                            • <strong>Equivalente Sensor IDEAM (+4 cm):</strong> <code>{h_ideam_crudo_act:.2f} m</code> (Offset calibrado con Ing. Carlos: el sensor marca +4 cm sobre la mira)<br>
+                            • <strong>Caudal Instantáneo Río Suratá:</strong> <strong><code>{q_ls_act:,.0f} L/s</code></strong> (<code>{q_m3s_act:.3f} m³/s</code>)<br>
+                            • <em>Nota: Los datos históricos de BigQuery se mantienen intactos esperando la retransmisión oficial del IDEAM.</em>
+                        </div>
+                        """,
+                        unsafe_allow_html=True
+                    )
+
             sensor_cod_act = str(info_sync_maj.get('sensor_cod', '0230'))
             h_mira_max_1h = float(info_sync_maj.get('nivel_mira_max_1h_m', h_m_act))
             q_max_1h_ls = float(info_sync_maj.get('caudal_max_1h_ls', q_ls_act))
