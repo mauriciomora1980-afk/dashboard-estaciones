@@ -1435,7 +1435,7 @@ def generar_pronostico_respaldo_altimetrico_local(lat: float, lon: float, past_d
     if abs(lat - 7.1569) < 0.004 and abs(lon - (-73.0875)) < 0.004:
         alt_est = 885.75   # Embalse Tona
     elif abs(lat - 7.1585) < 0.004 and abs(lon - (-73.0985)) < 0.004:
-        alt_est = 756.53   # Río Suratá — Sector Las Majadas
+        alt_est = 756.53   # Río Suratá — Sector Majadas
     elif abs(lat - 7.1782) < 0.004 and abs(lon - (-73.0310)) < 0.004:
         alt_est = 1429.66  # Captación Arnania - RQ30
     elif abs(lat - 7.1703) < 0.004 and abs(lon - (-73.0197)) < 0.004:
@@ -1581,12 +1581,12 @@ METADATA_PLANTAS_PTAP_AMB = {
         "lon": -73.115486,
         "altitud_msnm": 691.00,
         "peso_cuenca": 0.0,
-        "lag_horas": "15 - 25 min desde Las Majadas | 2.5 - 3.5 h desde Páramo de Monsalve",
-        "microcuencas": "Río Suratá (Las Majadas / Monsalve) y Confluencia Río Tona (Puente Tona / Válvula CRC)",
+        "lag_horas": "15 - 25 min desde Majadas | 2.5 - 3.5 h desde Páramo de Monsalve",
+        "microcuencas": "Río Suratá (Majadas / Monsalve) y Confluencia Río Tona (Puente Tona / Válvula CRC)",
         "estaciones_centinela": ["Surata", "Embalse", "Monsalve"],
         "captaciones_asociadas": "Captación Bosconia (7°09'20.26\"N 73°06'41.51\"W • 698.72 msnm) + Válvula CRC Embalse Tona (ET_FIT401)",
-        "distancias_geodesicas": "A 0.49 km (491 m) de Captación Bosconia (ΔZ = 7.72 m por gravedad), a 1.96 km rectos (~2.40 km por cauce+aducción) de Las Majadas (ΔZ = 65.53 m), y a 3.11 km rectos de Presa Embalse Tona (ΔZ = 194.75 m).",
-        "descripcion": "Planta de mayor capacidad del eje norte, ubicada a 691.00 msnm (7°09'12.97\"N 73°06'55.75\"W). Recibe agua cruda de la Captación Bosconia (a 491 m, cota 698.72 msnm) vigilada por la estación Las Majadas (756.53 msnm) y suplementada en estiaje por el Embalse de Tona vía válvula CRC (ET_FIT401).",
+        "distancias_geodesicas": "A 0.49 km (491 m) de Captación Bosconia (ΔZ = 7.72 m por gravedad), a 1.96 km rectos (~2.40 km por cauce+aducción) de Majadas (ΔZ = 65.53 m), y a 3.11 km rectos de Presa Embalse Tona (ΔZ = 194.75 m).",
+        "descripcion": "Planta de mayor capacidad del eje norte, ubicada a 691.00 msnm (7°09'12.97\"N 73°06'55.75\"W). Recibe agua cruda de la Captación Bosconia (a 491 m, cota 698.72 msnm) vigilada por la estación Majadas (756.53 msnm) y suplementada en estiaje por el Embalse de Tona vía válvula CRC (ET_FIT401).",
         "color": "#10B981"
     },
     "PTAP_RAD_Angelinos": {
@@ -1712,8 +1712,8 @@ METADATA_CAPTACIONES_RQ30_AMB = {
     },
     "Captacion_Bosconia": {
         "nombre_completo": "Captación Bosconia (Río Suratá — Bocatoma amb)",
-        "tipo_sensor": "Apoyada en Vivo por Estación Las Majadas (FEWS IDEAM 0023197700) + Válvula CRC (ET_FIT401) | Futuro Radar RQ-30",
-        "cuenca_principal": "Cuenca Media-Baja Río Suratá (1.48 km rectos / 1.82 km por cauce aguas abajo de Las Majadas)",
+        "tipo_sensor": "Apoyada en Vivo por Estación Majadas (FEWS IDEAM 0023197700) + Válvula CRC (ET_FIT401) | Futuro Radar RQ-30",
+        "cuenca_principal": "Cuenca Media-Baja Río Suratá (1.48 km rectos / 1.82 km por cauce aguas abajo de Majadas)",
         "subsistema_abastecimiento": "Entrega directa a PTAP Bosconia (691.00 msnm • a 0.49 km | ΔZ = 7.72 m) → Demanda 900 – 1,200 L/s",
         "zona": "Sector Bosconia / Jardines del Río Suratá — Norte de Bucaramanga",
         "dms": "7°09'20.26\"N 73°06'41.51\"W",
@@ -1722,12 +1722,12 @@ METADATA_CAPTACIONES_RQ30_AMB = {
         "altitud_msnm": 698.72,
         "altitud_referencia_proyecto_msnm": 698.72,
         "peso_cuenca": 0.0,
-        "lag_horas": "11 - 14 min (creciente) / 19 - 23 min (flujo base) desde Las Majadas (1.82 km cauce)",
+        "lag_horas": "11 - 14 min (creciente) / 19 - 23 min (flujo base) desde Majadas (1.82 km cauce)",
         "microcuencas": "Río Suratá + Aporte Río Tona / Embalse de Bucaramanga (Puente Tona & Conducción CRC)",
         "estacion_centinela": "Surata",
         "ptap_destino": "PTAP_Bosconia & PTAP_RAD_Angelinos",
-        "estado_sensor": "✅ Monitoreo hidrodinámico activo apoyado en Estación Las Majadas (a 1.82 km por cauce) y Válvula CRC (ET_FIT401). Proyectada futura adquisición de sensor RQ-30 propio en bocatoma.",
-        "descripcion": "Bocatoma principal sobre el Río Suratá (7°09'20.26\"N 73°06'41.51\"W, elevación del suelo 698.72 msnm). Ubicada a 1.48 km en línea recta (1.82 km por cauce) aguas abajo de Las Majadas (756.53 msnm, ΔZ = 57.81 m) y a 0.49 km (491 m) aguas arriba de PTAP Bosconia (691.00 msnm, ΔZ = 7.72 m). Actualmente opera apoyada en tiempo real por el sensor de Las Majadas y el caudalímetro CRC mientras se adquiere su futuro radar RQ-30.",
+        "estado_sensor": "✅ Monitoreo hidrodinámico activo apoyado en Estación Majadas (a 1.82 km por cauce) y Válvula CRC (ET_FIT401). Proyectada futura adquisición de sensor RQ-30 propio en bocatoma.",
+        "descripcion": "Bocatoma principal sobre el Río Suratá (7°09'20.26\"N 73°06'41.51\"W, elevación del suelo 698.72 msnm). Ubicada a 1.48 km en línea recta (1.82 km por cauce) aguas abajo de Majadas (756.53 msnm, ΔZ = 57.81 m) y a 0.49 km (491 m) aguas arriba de PTAP Bosconia (691.00 msnm, ΔZ = 7.72 m). Actualmente opera apoyada en tiempo real por el sensor de Majadas y el caudalímetro CRC mientras se adquiere su futuro radar RQ-30.",
         "color": "#00B4D8"
     }
 }
@@ -1743,7 +1743,7 @@ def obtener_metadata_punto_mimat(id_punto: str) -> dict:
         return METADATA_ESTACIONES_AMB[id_punto]
     fallback_est = {
         "Embalse": {"nombre_completo": "Embalse Tona (Radar OTT)", "cuenca_principal": "Cuenca Regulada del Río Tona", "subsistema_abastecimiento": "PTAP Bosconia (vía CRC) & PTAP RAD Angelinos", "dms": "7°09'25.00\"N 73°05'15.00\"W", "lat": 7.156944, "lon": -73.087500, "altitud_msnm": 885.75, "color": "#005073"},
-        "Surata": {"nombre_completo": "Estación Hidrológica Río Suratá — Sector Las Majadas", "cuenca_principal": "Cuenca Media-Baja Río Suratá", "subsistema_abastecimiento": "Captación Bosconia ➔ PTAP Bosconia", "dms": "7°09'30.58\"N 73°05'54.45\"W", "lat": 7.158494, "lon": -73.098458, "altitud_msnm": 756.53, "color": "#00B4D8"},
+        "Surata": {"nombre_completo": "Estación Hidrológica Río Suratá — Sector Majadas", "cuenca_principal": "Cuenca Media-Baja Río Suratá", "subsistema_abastecimiento": "Captación Bosconia ➔ PTAP Bosconia", "dms": "7°09'30.58\"N 73°05'54.45\"W", "lat": 7.158494, "lon": -73.098458, "altitud_msnm": 756.53, "color": "#00B4D8"},
         "El_Pajal": {"nombre_completo": "Estación El Pajal", "cuenca_principal": "Parte Alta Quebrada Golondrinas & Ladera Sur Tona", "subsistema_abastecimiento": "Captación Golondrinas (RQ-30) ➔ PTAP La Flora & Morrorico", "dms": "7°08'26.09\"N 72°59'59.10\"W", "lat": 7.140581, "lon": -72.999750, "altitud_msnm": 2163.0, "color": "#FFA15A"},
         "Vegas_del_Quemado": {"nombre_completo": "Estación Vegas del Quemado", "cuenca_principal": "Parte Alta Quebrada Arnania & Ladera Norte Tona", "subsistema_abastecimiento": "Captación Arnania (RQ-30) ➔ PTAP La Flora & Morrorico", "dms": "7°12'54.10\"N 73°00'46.10\"W", "lat": 7.215028, "lon": -73.012806, "altitud_msnm": 1759.24, "color": "#00CC96"},
         "La_Mariana": {"nombre_completo": "Estación La Mariana", "cuenca_principal": "Parte Alta Cuenca Río Frío / Filo Divisorio Alto", "subsistema_abastecimiento": "Alimentación a PTAP Floridablanca + Cabecera Golondrinas", "dms": "7°07'21.86\"N 73°00'25.27\"W", "lat": 7.122739, "lon": -73.007019, "altitud_msnm": 2436.0, "color": "#AB63FA"},
@@ -1857,7 +1857,7 @@ def obtener_predicciones_multitemporales_open_meteo():
     """
     Consulta en bloque (Batch Multi-Point API) las predicciones diarias de precipitación de Open-Meteo
     para los 17 nodos estratégicos del sistema MIMAT-C26 (amb):
-    - 2 Estaciones Hidrológicas / Limnimétricas (Embalse Tona y Río Suratá - Las Majadas)
+    - 2 Estaciones Hidrológicas / Limnimétricas (Embalse Tona y Río Suratá - Majadas)
     - 5 Estaciones Meteorológicas de Alta Montaña (La Mariana, Yerbabuena, Vegas del Quemado, El Pajal, Monsalve)
     - 5 Captaciones / Bocatomas RQ-30 (Arnania, Golondrinas, Carrizal, Florida Río Frío, Captación Bosconia)
     - 5 Plantas de Tratamiento PTAP (La Flora, Morrorico, Bosconia, RAD Angelinos, Floridablanca)
@@ -2964,11 +2964,11 @@ METADATA_ESTACIONES_AMB = METADATOS_ESTACIONES = {
         "color": "#005073"
     },
     "Surata": {
-        "nombre_completo": "Estación Hidrológica Río Suratá — Sector Las Majadas",
+        "nombre_completo": "Estación Hidrológica Río Suratá — Sector Majadas",
         "tipo_sensor": "Radar Hidrométrico OTT (Generación Anterior) + Mira Limnimétrica — FEWS IDEAM (CNE 0023197700) / amb",
         "cuenca_principal": "Cuenca Media-Baja Río Suratá (350 m aguas abajo de Confluencia Puente Tona)",
         "subsistema_abastecimiento": "Captación Bosconia (7°09'20.26\"N 73°06'41.51\"W • 698.72 msnm • a 1.48 km rectos / 1.82 km por cauce) → PTAP Bosconia (900 – 1,200 L/s)",
-        "zona": "Sector Las Majadas (Entre Descarga de Fondos/Puente Tona y Captación Bosconia)",
+        "zona": "Sector Majadas (Entre Descarga de Fondos/Puente Tona y Captación Bosconia)",
         "dms": "7°09'30.58\"N 73°05'54.45\"W",
         "lat": 7.158494,
         "lon": -73.098458,
@@ -2976,7 +2976,7 @@ METADATA_ESTACIONES_AMB = METADATOS_ESTACIONES = {
         "peso_cuenca": 0.0,
         "lag_horas": "11 - 14 min en creciente / 19 - 23 min en flujo base hacia Captación Bosconia (1.82 km cauce)",
         "microcuencas": "Confluencia Río Suratá (Pánaga/Vetas/Monsalve) + Río Tona (Descarga de Fondos Presa + Rebose Morning Glory en Puente Tona)",
-        "descripcion": "Primera estación hidrológica fluvial integrada a MIMAT-C26, georreferenciada con precisión en el Sector Las Majadas (7°09'30.58\"N 73°05'54.45\"W, elevación del suelo 756.53 msnm), ~350 m aguas abajo de la confluencia del Río Tona con el Río Suratá (Puente Tona) y a 1.48 km en línea recta (1.82 km siguiendo el cauce) aguas arriba de la Captación Bosconia (7°09'20.26\"N 73°06'41.51\"W, elevación 698.72 msnm; caída topográfica ΔZ = 57.81 m y pendiente hidráulica S₀ = 3.17%). Tiempo de tránsito hidrodinámico: 19 a 23 min en flujo base (~2,000–3,500 L/s) y 11 a 14 min en onda de creciente (> 7,500 L/s).",
+        "descripcion": "Primera estación hidrológica fluvial integrada a MIMAT-C26, georreferenciada con precisión en el Sector Majadas (7°09'30.58\"N 73°05'54.45\"W, elevación del suelo 756.53 msnm), ~350 m aguas abajo de la confluencia del Río Tona con el Río Suratá (Puente Tona) y a 1.48 km en línea recta (1.82 km siguiendo el cauce) aguas arriba de la Captación Bosconia (7°09'20.26\"N 73°06'41.51\"W, elevación 698.72 msnm; caída topográfica ΔZ = 57.81 m y pendiente hidráulica S₀ = 3.17%). Tiempo de tránsito hidrodinámico: 19 a 23 min en flujo base (~2,000–3,500 L/s) y 11 a 14 min en onda de creciente (> 7,500 L/s).",
         "color": "#00B4D8"
     },
     "La_Mariana": {
@@ -3351,9 +3351,9 @@ def mostrar_ficha_geografica_estacion(nombre_estacion):
         if nombre_estacion in ["Surata", "Embalse"]:
             bloque_distancias_extra = (
                 '<div style="margin-top: 8px; padding: 8px 10px; background: rgba(0, 180, 216, 0.08); border-radius: 6px; border-left: 3px solid #00B4D8; font-size: 12.2px;">'
-                '<strong>📐 Matriz Geodésica Oficial (Presa Embalse ➔ Las Majadas ➔ Captación Bosconia ➔ PTAP Bosconia & RAD Angelinos):</strong><br>'
+                '<strong>📐 Matriz Geodésica Oficial (Presa Embalse ➔ Majadas ➔ Captación Bosconia ➔ PTAP Bosconia & RAD Angelinos):</strong><br>'
                 '• <strong>Presa Embalse Tona:</strong> <code>7°09\'25.00"N 73°05\'15.00"W</code> (<strong>885.75 msnm</strong>)<br>'
-                '• <strong>Estación Las Majadas (<code>Surata</code>):</strong> <code>7°09\'30.58"N 73°05\'54.45"W</code> (<strong>756.53 msnm</strong>)<br>'
+                '• <strong>Estación Majadas (<code>Surata</code>):</strong> <code>7°09\'30.58"N 73°05\'54.45"W</code> (<strong>756.53 msnm</strong>)<br>'
                 '• <strong>Captación Bosconia (Bocatoma):</strong> <code>7°09\'20.26"N 73°06\'41.51"W</code> (<strong>698.72 msnm</strong>)<br>'
                 '• <strong>PTAP Bosconia:</strong> <code>7°09\'12.97"N 73°06\'55.75"W</code> (<strong>691.00 msnm</strong> • a <strong>0.49 km</strong> de Bocatoma | ΔZ = <strong>7.72 m</strong>)<br>'
                 '• <strong>PTAP RAD Los Angelinos:</strong> <code>7°09\'29.35"N 73°07\'05.21"W</code> (<strong>841.63 msnm</strong> • Nivel mín. Embalse: 841.00 msnm • a <strong>3.38 km</strong> de Presa | ΔZ = <strong>44.12 m</strong> gravedad)<br>'
@@ -3383,8 +3383,8 @@ def mostrar_ficha_geografica_estacion(nombre_estacion):
         elif nombre_estacion == "Monsalve":
             bloque_distancias_extra = (
                 '<div style="margin-top: 8px; padding: 8px 10px; background: rgba(16, 185, 129, 0.08); border-radius: 6px; border-left: 3px solid #10B981; font-size: 12.2px;">'
-                '<strong>📐 Eje Geodésico Cuenca Alta Río Suratá (Monsalve ➔ Las Majadas ➔ Captación Bosconia ➔ PTAP Bosconia & RAD Angelinos):</strong><br>'
-                '• <strong>Estación Las Majadas (<code>756.53 msnm</code>):</strong> <code>7°09\'30.58"N 73°05\'54.45"W</code> (Caída desde Monsalve: <strong>ΔZ = 2,583.26 m</strong>)<br>'
+                '<strong>📐 Eje Geodésico Cuenca Alta Río Suratá (Monsalve ➔ Majadas ➔ Captación Bosconia ➔ PTAP Bosconia & RAD Angelinos):</strong><br>'
+                '• <strong>Estación Majadas (<code>756.53 msnm</code>):</strong> <code>7°09\'30.58"N 73°05\'54.45"W</code> (Caída desde Monsalve: <strong>ΔZ = 2,583.26 m</strong>)<br>'
                 '• <strong>PTAP Bosconia (<code>691.00 msnm</code>):</strong> <code>7°09\'12.97"N 73°06\'55.75"W</code> (Distancia recta desde Monsalve: <strong>37.92 km</strong> | Caída total <strong>ΔZ = 2,648.79 m</strong>)<br>'
                 '• <strong>PTAP RAD Los Angelinos (<code>841.63 msnm</code>):</strong> <code>7°09\'29.35"N 73°07\'05.21"W</code> (a <strong>0.58 km</strong> rectos de PTAP Bosconia | +150.63 m bombeo)'
                 '</div>'
@@ -3448,7 +3448,7 @@ def mostrar_ficha_geografica_estacion(nombre_estacion):
             puntos_mapa.append({'lat': 7.135056, 'lon': -73.104011, 'color': '#0EA5E9'})  # PTAP La Flora (1,179.11 msnm)
             puntos_mapa.append({'lat': 7.130006, 'lon': -73.109197, 'color': '#0284C7'})  # PTAP Morrorico (1,054.73 msnm)
         elif nombre_estacion == "Monsalve":
-            puntos_mapa.append({'lat': 7.158494, 'lon': -73.098458, 'color': '#00B4D8'})  # Las Majadas (756.53 msnm)
+            puntos_mapa.append({'lat': 7.158494, 'lon': -73.098458, 'color': '#00B4D8'})  # Majadas (756.53 msnm)
             puntos_mapa.append({'lat': 7.153603, 'lon': -73.115486, 'color': '#10B981'})  # PTAP Bosconia (691.00 msnm)
         df_punto = pd.DataFrame(puntos_mapa)
         st.map(
@@ -3683,8 +3683,8 @@ def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
     df_tabla.columns = ['Estación', 'Zona Cuenca', 'Microcuencas / Quebradas', 'Subsistema Abastecido', 'Lluvia (mm)', 'Retardo (Lag)', 'Aporte (%)', 'Q Estimado (L/s)']
     st.dataframe(df_tabla, use_container_width=True, hide_index=True)
     # Fila Separada de Monitoreo Eje Norte / Río Suratá (Monsalve + Majadas)
-    st.markdown("#### ⛰️ Monitoreo Hidrometeorológico & Fluvial Eje Norte — Cuenca Río Suratá (Monsalve ➔ Las Majadas ➔ Captación Bosconia):")
-    st.caption("Monitoreo integrado desde el Páramo de Santurbán (`Monsalve`, 3,339.79 msnm) hasta la primera estación hidrológica fluvial de MIMAT-C26 en el sector **`Las Majadas` (`Surata`, `7°09'30.58\"N 73°05'54.45\"W`, `756.53 msnm`, ~350 m aguas abajo de Puente Tona y a `1.48 km` en línea recta / `1.82 km` por cauce de `Captación Bosconia` en `698.72 msnm`).** PTAP Bosconia trata un promedio de 900 a 1,200 L/s.")
+    st.markdown("#### ⛰️ Monitoreo Hidrometeorológico & Fluvial Eje Norte — Cuenca Río Suratá (Monsalve ➔ Majadas ➔ Captación Bosconia):")
+    st.caption("Monitoreo integrado desde el Páramo de Santurbán (`Monsalve`, 3,339.79 msnm) hasta la primera estación hidrológica fluvial de MIMAT-C26 en el sector **`Majadas` (`Surata`, `7°09'30.58\"N 73°05'54.45\"W`, `756.53 msnm`, ~350 m aguas abajo de Puente Tona y a `1.48 km` en línea recta / `1.82 km` por cauce de `Captación Bosconia` en `698.72 msnm`).** PTAP Bosconia trata un promedio de 900 a 1,200 L/s.")
     info_mons = mapa_precip.get('Monsalve', {'total': 0.0, 'max': 0.0, 'es_estimado_ia': False})
     p_mons = info_mons['total']
     es_sat_mons = bool(info_mons.get('es_estimado_ia', False))
@@ -3743,7 +3743,7 @@ GRUPOS_NODOS_MIMAT = {
 }
 ETIQUETAS_CORTAS_NODOS = {
     "Embalse": "🌊 Embalse Tona (Radar OTT + CRC)",
-    "Surata": "🏞️ Río Suratá — Las Majadas (Radar OTT + Mira)",
+    "Surata": "🏞️ Río Suratá — Majadas (Radar OTT + Mira)",
     "La_Mariana": "🌦️ La Mariana (2,436 m)",
     "Yerbabuena": "🌦️ Yerbabuena (3,400 m)",
     "Vegas_del_Quemado": "🌦️ Vegas del Quemado (1,759 m)",
@@ -4354,7 +4354,7 @@ def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
             meta_rows = [
                 ['Sistema de Información', SISTEMA],
                 ['Proyecto Institucional', 'MIMAT-C26 • amb s.a. e.s.p.'],
-                ['Estación Hidrológica', 'Río Suratá — Sector Las Majadas (CNE IDEAM 0023197700 • Primera Estación Fluvial MIMAT-C26)'],
+                ['Estación Hidrológica', 'Río Suratá — Sector Majadas (CNE IDEAM 0023197700 • Primera Estación Fluvial MIMAT-C26)'],
                 ['Instrumentación', 'Radar Hidrométrico OTT (Generación Anterior) + Mira Limnimétrica — FEWS IDEAM / amb'],
                 ['Coordenadas Oficiales Majadas', '7°09\'30.58"N 73°05\'54.45"W (7.158494, -73.098458) • 756.53 msnm'],
                 ['Coordenadas Captación Bosconia', '7°09\'20.26"N 73°06\'41.51"W (7.155628, -73.111531) • 698.72 msnm (ΔZ = 57.81 m, S₀ = 3.17%)'],
@@ -7136,8 +7136,8 @@ with tab_situacion:
                     <strong>Q(m³/s) = 1.2455 × ({h_m_act:.2f} + 0.13)<sup>4.1635</sup> = {q_m3s_act:.3f} m³/s ({q_ls_act:,.0f} L/s)</strong>
                 </div>
                 <ul style="margin: 8px 0 4px 18px; padding: 0;">
-                    <li><strong>📍 Georreferenciación Exacta y Separación Sensor IDEAM vs. Mira <code>amb</code> (~2 m):</strong> En la estación <strong>Las Majadas (<code>CNE 0023197700</code> • <code>7°09'30.58"N, 73°05'54.45"W</code> • <code>756.53 msnm</code>)</strong>, ubicada ~350 m aguas abajo de Puente Tona (y a <code>1.18 km</code> rectos / <code>1.35 km</code> por cauce desde la presa del Embalse de Tona), el sensor Radar OTT automático del IDEAM y la mira física del <code>amb</code> están separados un par de metros. Por calibración oficial de ingeniería (confirmada por el <strong>Ing. Carlos</strong>), <strong>al dato entregado por el sensor del IDEAM se le descuentan directamente 4 cm (<code>-0.04 m</code>)</strong> antes de ingresar a la ecuación de la mira (al igual que en el Embalse de Tona el <strong>Ing. Angarita</strong> descuenta <strong>4 cm</strong> a la mira OTT).</li>
-                    <li><strong>⏱️ Geometría del Tramo Las Majadas ➔ Captación Bosconia y Alerta Temprana "A la Fija" (BigQuery <code>amb</code> + Regla de Rebose 885.75 msnm):</strong> Entre <strong>Las Majadas (<code>756.53 msnm</code>)</strong> y la <strong>Captación Bosconia (<code>7°09'20.26"N, 73°06'41.51"W</code> • <code>698.72 msnm</code>)</strong> existen exactamente <strong><code>1.48 km</code> (1,478 m) en línea recta</strong> y <strong><code>1.82 km</code> (1,820 m) siguiendo las curvas del cauce</strong>, con una caída topográfica de <strong><code>ΔZ = 57.81 m</code></strong> (pendiente hidráulica del <strong><code>3.17%</code></strong>). Incluso cuando un pico coincide con el corte horario del IDEAM, su motor por lotes (GOES + ETL Socrata/FEWS) tarda <strong>30 a 45 minutos</strong> en publicarlo en la web, mientras que el agua tarda solo <strong>11 a 14 minutos en onda de creciente</strong> (y <strong>19 a 23 minutos en flujo base</strong>) en recorrer los <strong>1.82 km de cauce</strong> hasta Captación Bosconia. Por eso, cuando <code>Monsalve</code> (cuenca directa del Río Suratá, sin embalse) o las estaciones que tributan al sistema del Embalse de Tona (<code>Yerbabuena</code>, <code>La Mariana</code>, <code>El Pajal</code>, <code>Vegas del Quemado</code> y el <strong>Radar OTT del Embalse</strong>) detectan altos niveles en tiempo real (cada 10 min en <code>BigQuery</code>), <strong>se va a la fija hacia el Río Suratá siempre y cuando (en el caso del Embalse) el nivel supere o alcance la cota de rebose del <em>Morning Glory</em> (<code>885.75 msnm</code>)</strong>; si el nivel del embalse está por debajo de <code>885.75 msnm</code> y ese pico no alcanza el labio de rebose, <strong>el vaso del Embalse de Tona amortigua y detiene esa creciente</strong>.</li>
+                    <li><strong>📍 Georreferenciación Exacta y Separación Sensor IDEAM vs. Mira <code>amb</code> (~2 m):</strong> En la estación <strong>Majadas (<code>CNE 0023197700</code> • <code>7°09'30.58"N, 73°05'54.45"W</code> • <code>756.53 msnm</code>)</strong>, ubicada ~350 m aguas abajo de Puente Tona (y a <code>1.18 km</code> rectos / <code>1.35 km</code> por cauce desde la presa del Embalse de Tona), el sensor Radar OTT automático del IDEAM y la mira física del <code>amb</code> están separados un par de metros. Por calibración oficial de ingeniería (confirmada por el <strong>Ing. Carlos</strong>), <strong>al dato entregado por el sensor del IDEAM se le descuentan directamente 4 cm (<code>-0.04 m</code>)</strong> antes de ingresar a la ecuación de la mira (al igual que en el Embalse de Tona el <strong>Ing. Angarita</strong> descuenta <strong>4 cm</strong> a la mira OTT).</li>
+                    <li><strong>⏱️ Geometría del Tramo Majadas ➔ Captación Bosconia y Alerta Temprana "A la Fija" (BigQuery <code>amb</code> + Regla de Rebose 885.75 msnm):</strong> Entre <strong>Majadas (<code>756.53 msnm</code>)</strong> y la <strong>Captación Bosconia (<code>7°09'20.26"N, 73°06'41.51"W</code> • <code>698.72 msnm</code>)</strong> existen exactamente <strong><code>1.48 km</code> (1,478 m) en línea recta</strong> y <strong><code>1.82 km</code> (1,820 m) siguiendo las curvas del cauce</strong>, con una caída topográfica de <strong><code>ΔZ = 57.81 m</code></strong> (pendiente hidráulica del <strong><code>3.17%</code></strong>). Incluso cuando un pico coincide con el corte horario del IDEAM, su motor por lotes (GOES + ETL Socrata/FEWS) tarda <strong>30 a 45 minutos</strong> en publicarlo en la web, mientras que el agua tarda solo <strong>11 a 14 minutos en onda de creciente</strong> (y <strong>19 a 23 minutos en flujo base</strong>) en recorrer los <strong>1.82 km de cauce</strong> hasta Captación Bosconia. Por eso, cuando <code>Monsalve</code> (cuenca directa del Río Suratá, sin embalse) o las estaciones que tributan al sistema del Embalse de Tona (<code>Yerbabuena</code>, <code>La Mariana</code>, <code>El Pajal</code>, <code>Vegas del Quemado</code> y el <strong>Radar OTT del Embalse</strong>) detectan altos niveles en tiempo real (cada 10 min en <code>BigQuery</code>), <strong>se va a la fija hacia el Río Suratá siempre y cuando (en el caso del Embalse) el nivel supere o alcance la cota de rebose del <em>Morning Glory</em> (<code>885.75 msnm</code>)</strong>; si el nivel del embalse está por debajo de <code>885.75 msnm</code> y ese pico no alcanza el labio de rebose, <strong>el vaso del Embalse de Tona amortigua y detiene esa creciente</strong>.</li>
                     <li><strong>⚖️ Balance Coherente en la Confluencia:</strong> El caudal total medido en Majadas (<strong>{q_ls_act:,.0f} L/s</strong>) está compuesto por el <strong>Río Suratá antes de la confluencia (~{q_surata_puro_aprox_ls:,.0f} L/s)</strong> más el aporte del <strong>Río Tona por Puente Tona (~{q_puente_tona_est_ls:,.0f} L/s</strong>, que incluye <strong>~{q_mg_ls_aprox:,.0f} L/s</strong> de rebose aproximado en lámina baja del Morning Glory).</li>
                     <li><strong>🔌 Sensor de Caudal de Captación/Tratamiento Bosconia (Pendiente de Conexión):</strong> No se descuenta ni se incluye en el cálculo el caudal de tratamiento de Toma Bosconia hasta tanto no se conecte físicamente ese sensor en telemetría. Actualmente se registra únicamente la extracción confirmada de <strong>{q_salida_crc_actual:,.0f} L/s</strong> desde la Válvula CRC del Embalse de Tona.</li>
                     <li><strong style="color: #D96B00;">⚠️ Hallazgo de Auditoría en la Ecuación del Morning Glory (En Calibración):</strong> Se deja constancia explícita de que el caudal de rebose del vertedero <em>Morning Glory</em> del Embalse de Tona es un <strong>valor aproximado mientras se termina de calibrar empíricamente esa ecuación en campo</strong> (la tabla teórica antigua sin calibrar arrojaba ~<strong>{q_mg_teorico_descalibrado_ls:,.0f} L/s</strong>).</li>
@@ -7178,11 +7178,11 @@ with tab_situacion:
                     <div class="alert-box alert-green" style="border-left: 5px solid #0284C7; background: rgba(2, 132, 199, 0.08); margin-bottom: 14px; display: flex; gap: 12px; align-items: flex-start;">
                         <span style="font-size: 30px; line-height: 1;">🚰</span>
                         <div>
-                            <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Apoyada en Las Majadas + Válvula CRC (Pendiente Futuro Radar RQ-30)</strong><br>
+                            <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Apoyada en Majadas + Válvula CRC (Pendiente Futuro Radar RQ-30)</strong><br>
                             <span style="font-size: 13.5px; color: #1E293B;">
                                 📍 <strong>Coordenadas Oficiales (Autor: Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
                                 🏔️ <strong>Elevación del Suelo:</strong> <strong>{meta_nodo['altitud_msnm']:,.2f} msnm</strong><br>
-                                🌊 <strong>Monitoreo Hidrométrico Actual:</strong> Apoyado en tiempo real en la estación limnimétrica <strong>Río Suratá — Las Majadas</strong> (<strong>{q_maj_bosc:,.0f} L/s</strong> | Mira: <strong>{niv_maj_bosc:.2f} m</strong>) + <strong>Válvula CRC Embalse Tona</strong> (<strong>{q_salida_crc_actual:,.0f} L/s</strong>) = <strong>{q_total_bosc:,.0f} L/s disponibles</strong> hacia <strong>{meta_nodo['ptap_destino']}</strong>. Más adelante se integrará un caudalímetro radar <strong>Sommer RQ-30</strong> dedicado en bocatoma.
+                                🌊 <strong>Monitoreo Hidrométrico Actual:</strong> Apoyado en tiempo real en la estación limnimétrica <strong>Río Suratá — Majadas</strong> (<strong>{q_maj_bosc:,.0f} L/s</strong> | Mira: <strong>{niv_maj_bosc:.2f} m</strong>) + <strong>Válvula CRC Embalse Tona</strong> (<strong>{q_salida_crc_actual:,.0f} L/s</strong>) = <strong>{q_total_bosc:,.0f} L/s disponibles</strong> hacia <strong>{meta_nodo['ptap_destino']}</strong>. Más adelante se integrará un caudalímetro radar <strong>Sommer RQ-30</strong> dedicado en bocatoma.
                             </span>
                         </div>
                     </div>
@@ -9533,11 +9533,11 @@ with tab_matematica:
 
         """)
 
-    with st.expander("🏞️ 14. Hidráulica Fluvial del Río Suratá (Sector Las Majadas), Ecuación Oficial de la Mira, Filtro Anti-Espuma para Radar OTT y Balance de Confluencia", expanded=True):
+    with st.expander("🏞️ 14. Hidráulica Fluvial del Río Suratá (Sector Majadas), Ecuación Oficial de la Mira, Filtro Anti-Espuma para Radar OTT y Balance de Confluencia", expanded=True):
 
         st.markdown(r"""
 
-        La estación **Suratá — Sector Las Majadas** (`7°09'30.58"N, 73°05'54.45"W`, elevación oficial del suelo $756,53\text{ msnm}$) constituye la **primera estación hidrológica fluvial del sistema `MIMAT-C26`**, ubicada a $\approx 350\text{ m}$ aguas abajo de la confluencia del Río Suratá con el Río Tona (**Puente Tona**, a $1,18\text{ km}$ rectos / $1,35\text{ km}$ por cauce de la presa del Embalse de Tona) y exactamente a **$1,48\text{ km}$ ($1.478\text{ m}$) en línea recta** —o **$1,82\text{ km}$ ($1.820\text{ m}$) siguiendo las curvas del cauce**— aguas arriba de la **Captación Bosconia** del `amb` (`7°09'20.26"N, 73°06'41.51"W`, elevación del suelo $698,72\text{ msnm}$; caída topográfica $\Delta Z = 57,81\text{ m}$, pendiente hidráulica media $S_0 = 3,17\%$, tiempo de tránsito de **$11\text{ a }14\text{ min}$ en onda de creciente** y **$19\text{ a }23\text{ min}$ en flujo base**).
+        La estación **Suratá — Sector Majadas** (`7°09'30.58"N, 73°05'54.45"W`, elevación oficial del suelo $756,53\text{ msnm}$) constituye la **primera estación hidrológica fluvial del sistema `MIMAT-C26`**, ubicada a $\approx 350\text{ m}$ aguas abajo de la confluencia del Río Suratá con el Río Tona (**Puente Tona**, a $1,18\text{ km}$ rectos / $1,35\text{ km}$ por cauce de la presa del Embalse de Tona) y exactamente a **$1,48\text{ km}$ ($1.478\text{ m}$) en línea recta** —o **$1,82\text{ km}$ ($1.820\text{ m}$) siguiendo las curvas del cauce**— aguas arriba de la **Captación Bosconia** del `amb` (`7°09'20.26"N, 73°06'41.51"W`, elevación del suelo $698,72\text{ msnm}$; caída topográfica $\Delta Z = 57,81\text{ m}$, pendiente hidráulica media $S_0 = 3,17\%$, tiempo de tránsito de **$11\text{ a }14\text{ min}$ en onda de creciente** y **$19\text{ a }23\text{ min}$ en flujo base**).
 
         1. **Ecuación Potencial Oficial de Calibración de la Mira y Offset de $-4\text{ cm}$ al Sensor IDEAM (Curva de Gasto $H \rightarrow Q$):**
 
