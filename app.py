@@ -1384,7 +1384,7 @@ def obtener_novedades_sistema_en_vivo():
             MAX(SAFE_CAST(precipitacion AS FLOAT64)) as p_max_evento
         FROM `gen-lang-client-0342049346.amb_hidrologia.telemetria_estaciones`
         WHERE id_estacion NOT IN ('Embalse', 'Surata')
-          AND SAFE_CAST(timestamp AS TIMESTAMP) >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 HOUR)
+          AND SAFE_CAST(timestamp AS TIMESTAMP) >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 3 HOUR)
         GROUP BY id_estacion
         """
         job = client.query(query_lluvias)
@@ -1408,7 +1408,7 @@ def obtener_novedades_sistema_en_vivo():
                 elif p_ref >= u["amarilla"]:
                     alertas_disparadas.append(f"🟡 <strong>Alerta Amarilla en {nombre_est}</strong> ({p_ref:.1f} mm/h)")
                 elif p_ref >= 0.5:
-                    lluvias_activas.append(f"🌧️ <strong>Lluvia activa en {nombre_est}</strong> ({p_ref:.1f} mm en últimas 2h)")
+                    lluvias_activas.append(f"🌧️ <strong>Lluvia activa en {nombre_est}</strong> ({p_ref:.1f} mm en últimas 3h)")
         if alertas_disparadas:
             novedades.extend(alertas_disparadas)
         elif lluvias_activas:
@@ -7276,23 +7276,35 @@ with tab_situacion:
                     d_val = sensor_virt['direccion_viento']
                     p_val = sensor_virt['precipitacion']
             # Lluvia horaria acumulada (última hora / 60 min) para evaluación oficial de semáforo (mm/h)
+            # Lluvia horaria acumulada (1h) y acumulado de evento (ventana hidrológica oficial de 3 horas)
             ahora_col = datetime.now(colombia_tz)
             lluvia_1h = 0.0
+            lluvia_3h = 0.0
             if not df_hist.empty and 'precipitacion' in df_hist.columns and 'timestamp' in df_hist.columns:
                 df_1h = df_hist[df_hist['timestamp'] >= (ahora_col - timedelta(hours=1))]
                 if not df_1h.empty:
                     lluvia_1h = float(pd.to_numeric(df_1h['precipitacion'], errors='coerce').fillna(0).sum())
+                df_3h = df_hist[df_hist['timestamp'] >= (ahora_col - timedelta(hours=3))]
+                if not df_3h.empty:
+                    lluvia_3h = float(pd.to_numeric(df_3h['precipitacion'], errors='coerce').fillna(0).sum())
+                else:
+                    lluvia_3h = lluvia_1h
             else:
                 lluvia_1h = p_val
+                lluvia_3h = p_val
+
+            # Evaluación hidrológica acoplada: el semáforo responde al pico de 1 hora o al acumulado del evento en 3 horas
+            p_eval_semaforo = max(lluvia_1h, lluvia_3h)
+
             if not salud["es_valido"]:
                 pass
             else:
-                nombre, msg, color, vel = obtener_alerta(lluvia_1h, seleccion)
+                nombre, msg, color, vel = obtener_alerta(p_eval_semaforo, seleccion)
                 st.markdown(f'''
                 <div style="background-color:{color}; padding:16px; border-radius:12px; text-align:center; color:black; animation: blink {vel} infinite; border: 2px solid #333;">
                     <h3 style="margin:0;">🚦 {nombre}</h3>
                     <b>{msg}</b><br>
-                    <span style="font-size:12px; color:#222; font-weight:600;">(Intensidad última hora: {lluvia_1h:.1f} mm/h | Último paquete 10 min: {p_val:.1f} mm)</span>
+                    <span style="font-size:12px; color:#222; font-weight:600;">(Intensidad 1h: {lluvia_1h:.1f} mm/h | Acumulado evento 3h: {lluvia_3h:.1f} mm | Último paquete 10 min: {p_val:.1f} mm)</span>
                 </div>
                 <style>
                 @keyframes blink {{ 0%{{opacity:1}} 50%{{opacity:0.3}} 100%{{opacity:1}} }}
