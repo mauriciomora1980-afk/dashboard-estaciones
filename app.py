@@ -3863,10 +3863,10 @@ with col_sel_grupo_top:
 nodos_del_grupo = GRUPOS_NODOS_MIMAT[st.session_state.grupo_seleccionado]
 with col_info_grupo_top:
     desc_conteo_grupo = {
-        "🌊 Estaciones Hidrológicas (Limnimétricas)": "Mostrando únicamente las **2 estaciones limnimétricas** con medición real de nivel y caudal (`Embalse Tona` por defecto y `Río Suratá — Majadas`).",
-        "🌦️ Estaciones Meteorológicas": "Mostrando únicamente las **5 estaciones meteorológicas** de alta montaña conectadas a telemetría SCADA en `BigQuery`.",
-        "🚰 Captaciones (RQ-30)": "Mostrando únicamente las **5 locaciones de bocatoma / captación** con pronóstico geodésico dedicado y enlace a su estación centinela.",
-        "🏭 Plantas de Tratamiento (PTAPs)": "Mostrando únicamente las **5 locaciones de Plantas de Tratamiento (PTAPs)** del sistema metropolitano."
+        "🌊 Estaciones Hidrológicas (Limnimétricas)": "Mostrando únicamente las <strong>2 estaciones limnimétricas</strong> con medición real de nivel y caudal (<code>Embalse Tona</code> por defecto y <code>Río Suratá — Majadas</code>).",
+        "🌦️ Estaciones Meteorológicas": "Mostrando únicamente las <strong>5 estaciones meteorológicas</strong> de alta montaña conectadas a telemetría SCADA en <code>BigQuery</code>.",
+        "🚰 Captaciones (RQ-30)": "Mostrando únicamente las <strong>5 locaciones de bocatoma / captación</strong> con pronóstico geodésico dedicado y enlace a su estación centinela.",
+        "🏭 Plantas de Tratamiento (PTAPs)": "Mostrando únicamente las <strong>5 locaciones de Plantas de Tratamiento (PTAPs)</strong> del sistema metropolitano."
     }.get(st.session_state.grupo_seleccionado, "")
     st.markdown(
         f'<div style="background: rgba(15,23,42,0.04); border: 1px dashed rgba(0,80,115,0.35); border-radius: 8px; padding: 10px 12px; margin-top: 4px; font-size: 12.5px; color: #1E293B;">'
