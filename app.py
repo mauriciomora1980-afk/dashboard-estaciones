@@ -1,7 +1,8 @@
 # ==============================================================================
 # PROYECTO: MIMAT-C26 (Monitoreo Inteligente de Meteorología, Análisis de Telemetría y Cuencas)
 # ENTIDAD:  Acueducto Metropolitano de Bucaramanga S.A. E.S.P. (amb)
-# AUTOR Y ARQUITECTO LÍDER: Ing. Edgar Mauricio Mora Rivera
+# LIDERAZGO Y AVAL INSTITUCIONAL (amb): Ing. Diana Calderón
+# AUTOR Y ARQUITECTO LÍDER: Mag. Ing. Edgar Mauricio Mora Rivera
 # PROPIEDAD INTELECTUAL Y DERECHOS DE AUTOR PROTEGIDOS © 2026
 # ==============================================================================
 import streamlit as st
@@ -425,7 +426,8 @@ def render_encabezado_principal(es_110=False, txt_novedades=""):
 # ============================================================
 # 2. METADATOS Y CONSTANTES
 # ============================================================
-AUTOR = "Ing. Mauricio Mora"
+AUTOR = "Mag. Ing. Edgar Mauricio Mora Rivera"
+LIDER_INSTITUCIONAL = "Ing. Diana Calderón"
 VERSION = "MIMAT-C26 v2.6"
 SISTEMA = "Sistema Automatizado de Monitoreo MIMAT-C26 - amb"
 AGENTE_API_URL = "https://querybigqueryamb-ia-661926446380.us-central1.run.app"
@@ -3824,22 +3826,53 @@ def _cb_cambio_nodo_side():
     st.session_state["ui_grupo_top"] = g_corr
     st.session_state["ui_grupo_side"] = g_corr
 
-st.markdown("""
-<div style="background: rgba(0,80,115,0.08); padding: 8px 14px; border-radius: 10px; margin-bottom: 8px; border-left: 5px solid #005073; display: flex; justify-content: space-between; align-items: center;">
-    <span style="font-weight: 700; color: #005073; font-size: 14px;">📍 SELECCIONE CATEGORÍA Y PUNTO DE MONITOREO (ESTACIONES • CAPTACIONES RQ-30 • PTAPs):</span>
-    <span style="font-size: 12px; color: #555;">👈 También sincronizado en el menú lateral</span>
+es_grupo_estacion_fisica = st.session_state.grupo_seleccionado in [
+    "🌊 Estaciones Hidrológicas (Limnimétricas)",
+    "🌦️ Estaciones Meteorológicas"
+]
+if es_grupo_estacion_fisica:
+    badge_naturaleza_grupo = (
+        '<span style="background: rgba(16,185,129,0.14); color: #065F46; border: 1px solid #10B981; '
+        'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;">'
+        '📡 ESTACIÓN FÍSICA CON TELEMETRÍA EN BIGQUERY (SCADA / IDEAM)</span>'
+    )
+else:
+    badge_naturaleza_grupo = (
+        '<span style="background: rgba(2,132,199,0.14); color: #075985; border: 1px solid #0284C7; '
+        'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;">'
+        '📍 LOCACIÓN OPERATIVA (PRONÓSTICO SATELITAL DEDICADO & CENTINELAS)</span>'
+    )
+
+st.markdown(f"""
+<div style="background: rgba(0,80,115,0.08); padding: 8px 14px; border-radius: 10px; margin-bottom: 8px; border-left: 5px solid #005073; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+    <span style="font-weight: 700; color: #005073; font-size: 14px;">🧭 1. DESPLIEGUE EL GRUPO Y SELECCIONE EL PUNTO (ESTACIONES FÍSICAS SEPARADAS DE LOCACIONES OPERATIVAS):</span>
+    {badge_naturaleza_grupo}
 </div>
 """, unsafe_allow_html=True)
 
-st.radio(
-    "Categoría de Monitoreo:",
-    lista_grupos_nombres,
-    key="ui_grupo_top",
-    on_change=_cb_cambio_grupo_top,
-    horizontal=True,
-    label_visibility="collapsed"
-)
+col_sel_grupo_top, col_info_grupo_top = st.columns([1.35, 1.65])
+with col_sel_grupo_top:
+    st.selectbox(
+        "📂 Categoría (Estaciones vs. Locaciones):",
+        lista_grupos_nombres,
+        key="ui_grupo_top",
+        on_change=_cb_cambio_grupo_top,
+        help="Separa las Estaciones Físicas con telemetría en BigQuery (Hidrológicas y Meteorológicas) de las Locaciones Operativas (Captaciones RQ-30 y Plantas PTAP) para evitar confusiones."
+    )
+
 nodos_del_grupo = GRUPOS_NODOS_MIMAT[st.session_state.grupo_seleccionado]
+with col_info_grupo_top:
+    desc_conteo_grupo = {
+        "🌊 Estaciones Hidrológicas (Limnimétricas)": "Mostrando únicamente las **2 estaciones limnimétricas** con medición real de nivel y caudal (`Embalse Tona` por defecto y `Río Suratá — Majadas`).",
+        "🌦️ Estaciones Meteorológicas": "Mostrando únicamente las **5 estaciones meteorológicas** de alta montaña conectadas a telemetría SCADA en `BigQuery`.",
+        "🚰 Captaciones (RQ-30)": "Mostrando únicamente las **5 locaciones de bocatoma / captación** con pronóstico geodésico dedicado y enlace a su estación centinela.",
+        "🏭 Plantas de Tratamiento (PTAPs)": "Mostrando únicamente las **5 locaciones de Plantas de Tratamiento (PTAPs)** del sistema metropolitano."
+    }.get(st.session_state.grupo_seleccionado, "")
+    st.markdown(
+        f'<div style="background: rgba(15,23,42,0.04); border: 1px dashed rgba(0,80,115,0.35); border-radius: 8px; padding: 10px 12px; margin-top: 4px; font-size: 12.5px; color: #1E293B;">'
+        f'🔎 {desc_conteo_grupo}</div>',
+        unsafe_allow_html=True
+    )
 
 st.radio(
     "Punto Seleccionado:",
@@ -3851,17 +3884,18 @@ st.radio(
     label_visibility="collapsed"
 )
 
-# Sincronizar barra lateral con la misma estructura por Categoría -> Punto
+# Sincronizar barra lateral con la misma estructura en cascada por Categoría -> Punto
 st.sidebar.markdown("---")
 st.sidebar.markdown("### 📍 Selector por Categoría")
+st.sidebar.caption("📡 Estaciones físicas separadas de 📍 Locaciones (Captaciones / PTAPs)")
 st.sidebar.selectbox(
-    "1. Categoría:",
+    "1. Grupo (Estaciones / Locaciones):",
     lista_grupos_nombres,
     key="ui_grupo_side",
     on_change=_cb_cambio_grupo_side
 )
 st.sidebar.selectbox(
-    "2. Estación / Captación / PTAP:",
+    f"2. Opciones del grupo ({len(nodos_del_grupo)}):",
     nodos_del_grupo,
     key="ui_nodo_side",
     on_change=_cb_cambio_nodo_side,
@@ -5279,7 +5313,7 @@ def render_eventos_significativos_estadisticas():
     # SUB-TAB 1: BITACORA FORENSE DE EVENTOS EXTREMOS
     # ------------------------------------------------------------
     with tab_sub_eventos:
-        col_f1, col_f2 = st.columns([2, 2])
+        col_f1, col_f_cat, col_f2 = st.columns([1.4, 1.5, 1.6])
         periodo_dias = col_f1.selectbox(
             "Ventana temporal de an\u00E1lisis forense:",
             [7, 15, 30, 60, 90, 180, 365],
@@ -5287,13 +5321,28 @@ def render_eventos_significativos_estadisticas():
             format_func=lambda x: "Hist\u00F3rico Completo 2026" if x >= 365 else f"\u00DAltimos {x} d\u00EDas",
             key="ev_periodo_dias"
         )
-        orden_oficial_ev = ["Todas las Estaciones", "Embalse", "Surata", "La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve"]
+        cat_ev_sel = col_f_cat.selectbox(
+            "Categor\u00EDa de Estaci\u00F3n:",
+            [
+                "\U0001F310 Todas las Estaciones F\u00EDsicas",
+                "\U0001F30A Estaciones Hidrol\u00F3gicas (Limnim\u00E9tricas)",
+                "\U0001F326\uFE0F Estaciones Meteorol\u00F3gicas"
+            ],
+            index=0,
+            key="ev_cat_estacion_sel"
+        )
+        if "Hidrol" in cat_ev_sel:
+            orden_oficial_ev = ["Embalse", "Surata"]
+        elif "Meteorol" in cat_ev_sel:
+            orden_oficial_ev = ["La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve"]
+        else:
+            orden_oficial_ev = ["Todas las Estaciones"]
         estacion_ev_sel = col_f2.selectbox(
-            "Filtrar por estaci\u00F3n:",
+            "Estaci\u00F3n del grupo:",
             orden_oficial_ev,
             index=0,
             format_func=lambda x: {
-                "Todas las Estaciones": "\U0001F310 Todas las Estaciones",
+                "Todas las Estaciones": "\U0001F310 Todas las Estaciones (7)",
                 "Embalse": "\U0001F30A Embalse Tona",
                 "Surata": "\u26A1 R\u00EDo Surat\u00E1 (Majadas)",
                 "La_Mariana": "\U0001F33F La Mariana",
@@ -5302,7 +5351,7 @@ def render_eventos_significativos_estadisticas():
                 "El_Pajal": "\U0001F33E El Pajal",
                 "Monsalve": "\U0001F3D4\uFE0F Monsalve"
             }.get(x, x.replace('_', ' ')),
-            key="ev_estacion_sel"
+            key=f"ev_estacion_sel_{cat_ev_sel[:8]}"
         )
 
         # Reglas Hidrologicas de Visibilidad por Cuenca (Confirmadas por amb)
@@ -5706,7 +5755,7 @@ def render_eventos_significativos_estadisticas():
             st.warning("⚠️ No se pudieron obtener los datos consolidados de BigQuery en este momento.")
             return
 
-        c_st1, c_st2, c_st3 = st.columns(3)
+        c_st_cat, c_st1, c_st2, c_st3 = st.columns([1.15, 1.15, 1.0, 1.25])
         orden_oficial = ["Embalse", "Surata", "La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve"]
         estaciones_reales = [
             str(e).strip() for e in df_stats_base['id_estacion'].dropna().unique() 
@@ -5719,9 +5768,23 @@ def render_eventos_significativos_estadisticas():
         if not estaciones_disp:
             estaciones_disp = orden_oficial
 
+        cat_stat_sel = c_st_cat.selectbox(
+            "Categor\u00EDa de Estaci\u00F3n:",
+            [
+                "\U0001F30A Estaciones Hidrol\u00F3gicas (Limnim\u00E9tricas)",
+                "\U0001F326\uFE0F Estaciones Meteorol\u00F3gicas"
+            ],
+            index=0,
+            key="stat_sel_cat_estacion"
+        )
+        if "Hidrol" in cat_stat_sel:
+            estaciones_filtradas_stat = [e for e in ["Embalse", "Surata"] if e in estaciones_disp] or ["Embalse", "Surata"]
+        else:
+            estaciones_filtradas_stat = [e for e in estaciones_disp if e not in ["Embalse", "Surata"]] or ["La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve"]
+
         est_stat = c_st1.selectbox(
             "Seleccione Estaci\u00F3n:",
-            estaciones_disp,
+            estaciones_filtradas_stat,
             index=0,
             format_func=lambda x: {
                 "Embalse": "\U0001F30A Embalse Tona",
@@ -5732,7 +5795,7 @@ def render_eventos_significativos_estadisticas():
                 "El_Pajal": "\U0001F33E El Pajal",
                 "Monsalve": "\U0001F3D4\uFE0F Monsalve"
             }.get(x, x.replace('_', ' ')),
-            key="stat_sel_estacion"
+            key=f"stat_sel_estacion_{cat_stat_sel[:8]}"
         )
         granularidad = c_st2.selectbox(
             "Granularidad Temporal:",
@@ -7180,7 +7243,7 @@ with tab_situacion:
                         <div>
                             <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Apoyada en Majadas + Válvula CRC (Pendiente Futuro Radar RQ-30)</strong><br>
                             <span style="font-size: 13.5px; color: #1E293B;">
-                                📍 <strong>Coordenadas Oficiales (Autor: Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
+                                📍 <strong>Coordenadas Oficiales (Autor: Mag. Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
                                 🏔️ <strong>Elevación del Suelo:</strong> <strong>{meta_nodo['altitud_msnm']:,.2f} msnm</strong><br>
                                 🌊 <strong>Monitoreo Hidrométrico Actual:</strong> Apoyado en tiempo real en la estación limnimétrica <strong>Río Suratá — Majadas</strong> (<strong>{q_maj_bosc:,.0f} L/s</strong> | Mira: <strong>{niv_maj_bosc:.2f} m</strong>) + <strong>Válvula CRC Embalse Tona</strong> (<strong>{q_salida_crc_actual:,.0f} L/s</strong>) = <strong>{q_total_bosc:,.0f} L/s disponibles</strong> hacia <strong>{meta_nodo['ptap_destino']}</strong>. Más adelante se integrará un caudalímetro radar <strong>Sommer RQ-30</strong> dedicado en bocatoma.
                             </span>
@@ -7195,7 +7258,7 @@ with tab_situacion:
                         <div>
                             <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Predicciones Individuales & Hoja de Metadatos Activas</strong><br>
                             <span style="font-size: 13.5px; color: #1E293B;">
-                                📍 <strong>Coordenadas Oficiales (Autor: Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
+                                📍 <strong>Coordenadas Oficiales (Autor: Mag. Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
                                 🏔️ <strong>Elevación del Suelo:</strong> <strong>{meta_nodo['altitud_msnm']:,.2f} msnm</strong> (Altitud ref.: {alt_ref_nodo:,.1f} msnm)<br>
                                 🔌 <strong>Estado de Telemetría Hidrométrica:</strong> <strong>{meta_nodo['estado_sensor']}</strong> (Abastece a: <strong>{meta_nodo['ptap_destino']}</strong> | Estación centinela aguas arriba: <strong>{meta_nodo['estacion_centinela']}</strong>). Mientras se conecta el sensor radar <strong>Sommer RQ-30</strong> y su batimetría de sección transversal, el nodo opera con <strong>predicción meteorológica horaria y multitemporal dedicada</strong> sobre sus coordenadas exactas.
                             </span>
@@ -7209,7 +7272,7 @@ with tab_situacion:
                     <div>
                         <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Pronóstico Meteorológico Individual & Hoja de Datos Geodésica</strong><br>
                         <span style="font-size: 13.5px; color: #1E293B;">
-                            📍 <strong>Coordenadas Oficiales (Autor: Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
+                            📍 <strong>Coordenadas Oficiales (Autor: Mag. Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
                             🏔️ <strong>Elevación del Suelo:</strong> <strong>{meta_nodo['altitud_msnm']:,.2f} msnm</strong><br>
                             🚰 <strong>Cuenca & Captaciones Asociadas:</strong> {meta_nodo['captaciones_asociadas']} &nbsp;|&nbsp;
                             📡 <strong>Estaciones Centinela Aguas Arriba:</strong> <code>{", ".join(c.replace("_", " ") for c in meta_nodo.get("estaciones_centinela", []))}</code>
@@ -7625,25 +7688,27 @@ with tab_radar_72h:
     st.caption("Auditoría retrospectiva de exactitud hidrometeorológica: Contraste hora a hora entre el pronóstico satelital numérico y la medición física real registrada en el pluviómetro de terreno (Pluvio² / balancín).")
     col_int_opt1, col_int_opt2 = st.columns([1, 1])
     if seleccion in ["Embalse", "Surata"] or seleccion in METADATA_CAPTACIONES_RQ30_AMB or seleccion in METADATA_PLANTAS_PTAP_AMB:
-        cents_def = meta_sel.get("estaciones_centinela", [meta_sel["estacion_centinela"]] if "estacion_centinela" in meta_sel else ["Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "La_Mariana", "Monsalve"])
+        cents_def = meta_sel.get("estaciones_centinela", [meta_sel["estacion_centinela"]] if "estacion_centinela" in meta_sel else ["Yerbabuena", "Vegas_del_Quemado", "El_Pajal"])
         todas_pluv = ["La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve"]
-        if seleccion in ["Surata", "Captacion_Bosconia"]:
-            lista_aud = ["Monsalve", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "La_Mariana"]
+        if seleccion in ["Surata", "Captacion_Bosconia", "PTAP_Bosconia", "PTAP_RAD_Angelinos"]:
+            lista_aud = ["Monsalve", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal"]
         elif seleccion == "Embalse":
-            lista_aud = ["Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "La_Mariana", "Monsalve"]
+            lista_aud = ["Yerbabuena", "Vegas_del_Quemado", "El_Pajal"]
         else:
             primarias = [c for c in cents_def if c in todas_pluv]
-            lista_aud = primarias + [c for c in todas_pluv if c not in primarias]
+            lista_aud = primarias if primarias else ["Yerbabuena", "Vegas_del_Quemado", "El_Pajal"]
         st.markdown(f"""
         <div style="background: rgba(0, 80, 115, 0.06); padding: 12px 16px; border-radius: 8px; border-left: 4px solid #005073; font-size: 13px; margin-bottom: 12px;">
-            <strong>ℹ️ Nota Hidrométrica de Campo:</strong> El nodo <strong>{meta_sel['nombre_completo']}</strong> no dispone de pluviómetro físico conectado en BigQuery en este punto. Para auditar la exactitud satelital en la cuenca tributaria que lo abastece, se evalúa su estación pluviométrica centinela aguas arriba:
+            <strong>ℹ️ Nota Hidrométrica de Campo:</strong> El punto <strong>{meta_sel['nombre_completo']}</strong> no dispone de pluviómetro físico conectado en BigQuery en esta locación. Se listan <strong>únicamente las estaciones meteorológicas centinela que drenan físicamente a su cuenca</strong> ({len(lista_aud)}):
         </div>
         """, unsafe_allow_html=True)
         est_auditar = col_int_opt1.selectbox(
             "🏞️ Microcuenca Afluente a Auditar:",
             lista_aud,
             index=0,
-            help="Selecciona la estación con pluviómetro físico para auditar la correlación satelital en la cuenca tributaria."
+            format_func=lambda k: ETIQUETAS_CORTAS_NODOS.get(k, k.replace('_', ' ')),
+            key=f"sel_aud_cuenca_{seleccion}",
+            help="Muestra exclusivamente las estaciones meteorológicas físicas que tributan a la cuenca del punto seleccionado."
         )
         meta_aud = METADATA_ESTACIONES_AMB[est_auditar]
         lat_aud = meta_aud["lat"]
@@ -8547,7 +8612,21 @@ with tab_radar_72h:
 # ------------------------------------------------------------
 with tab_series:
     st.subheader(f"📈 Series de Tiempo — {seleccion.replace('_', ' ')}")
-    if not df_hist.empty:
+    es_locacion_operativa_series = (seleccion in METADATA_CAPTACIONES_RQ30_AMB) or (seleccion in METADATA_PLANTAS_PTAP_AMB)
+    if es_locacion_operativa_series:
+        meta_loc_s = METADATA_CAPTACIONES_RQ30_AMB[seleccion] if seleccion in METADATA_CAPTACIONES_RQ30_AMB else METADATA_PLANTAS_PTAP_AMB[seleccion]
+        cents_loc_s = meta_loc_s.get("estaciones_centinela", [meta_loc_s.get("estacion_centinela", "Embalse")])
+        cents_txt_s = ", ".join(ETIQUETAS_CORTAS_NODOS.get(c, c.replace("_", " ")) for c in cents_loc_s)
+        st.markdown(f"""
+        <div style="background: rgba(2, 132, 199, 0.08); border: 1px solid #0284C7; border-left: 5px solid #005073; padding: 14px 18px; border-radius: 10px; margin-bottom: 14px; font-size: 13.5px; color: #1E293B; line-height: 1.55;">
+            📍 <strong>Locación Operativa ({meta_loc_s['nombre_completo']}):</strong><br>
+            Este punto corresponde a una <strong>locación de infraestructura ({'Captación / Bocatoma' if seleccion in METADATA_CAPTACIONES_RQ30_AMB else 'Planta de Tratamiento PTAP'})</strong> que aún no cuenta con telemetría física propia en <code>BigQuery</code>.<br>
+            • Para consultar y descargar sus <strong>proyecciones meteorológicas individuales en Excel (<code>.xlsx</code> multi-hoja)</strong>, abra la pestaña <strong>🛰️ Radar Satelital & Pronósticos</strong>.<br>
+            • Para consultar y exportar <strong>series históricas medidas en campo</strong>, seleccione arriba en <strong>🌊 Estaciones Hidrológicas</strong> o <strong>🌦️ Estaciones Meteorológicas</strong> su(s) estación(es) centinela: <strong>{cents_txt_s}</strong>.
+        </div>
+        """, unsafe_allow_html=True)
+        mostrar_ficha_geografica_estacion(seleccion)
+    elif not df_hist.empty:
         if seleccion == "Embalse":
             df_enr_hist = enriquecer_datos_embalse(df_hist)
             # Gráfica 1: Cota de Nivel del Embalse con Span Dinámico de Alta Resolución (Colinas y Valles)
@@ -8893,100 +8972,101 @@ with tab_series:
                     with cv3:
                         m_dir = df_v['direccion_viento'].mode()
                         st.metric("🧭 Dir. Predominante", f"{m_dir.iloc[0]:.0f}°" if not m_dir.empty else "N/A")
-    # Descarga Oficial
-    st.markdown("---")
-    st.subheader("📥 Descarga Oficial de Datos")
-    col_per1, col_per2 = st.columns(2)
-    with col_per1:
-        opciones_periodo = ["Diario (24h)", "Semanal", "Mensual", "Semestral", "Anual"]
-        op_periodo = st.radio("Período predefinido:", opciones_periodo, index=0)
-    with col_per2:
-        op_custom = st.checkbox("📅 Personalizar fechas de descarga")
-    hoy = datetime.now(colombia_tz)
-    if op_custom:
-        c_f1, c_f2 = st.columns(2)
-        with c_f1: f_ini_d = st.date_input("Fecha Inicio:", value=hoy - timedelta(days=7), max_value=hoy)
-        with c_f2: f_fin_d = st.date_input("Fecha Fin:", value=hoy, max_value=hoy)
-        desc_periodo = f"Personalizado ({f_ini_d.strftime('%d/%m/%Y')} - {f_fin_d.strftime('%d/%m/%Y')})"
-    else:
-        dias_map = {"Diario (24h)": 1, "Semanal": 7, "Mensual": 30, "Semestral": 180, "Anual": 365}
-        f_ini_d = hoy - timedelta(days=dias_map.get(op_periodo, 1))
-        f_fin_d = hoy
-        desc_periodo = f"{op_periodo} ({f_ini_d.strftime('%d/%m/%Y')} - {f_fin_d.strftime('%d/%m/%Y')})"
-    # Limpieza automática si la estación seleccionada cambió respecto a los datos cargados en sesión
-    if 'estacion_descarga' in st.session_state and st.session_state['estacion_descarga'] != seleccion:
-        st.session_state.pop('df_descarga', None)
-        st.session_state.pop('periodo_descarga', None)
-        st.session_state.pop('estacion_descarga', None)
-    st.info(f"📊 **Período seleccionado para descarga:** {desc_periodo}")
-    if st.button("📥 Cargar datos para exportar", use_container_width=True):
-        with st.spinner(f"🔄 Procesando datos históricos de {seleccion} en BigQuery..."):
-            df_d = get_historical_data_range(seleccion, f_ini_d, f_fin_d)
-            if not df_d.empty:
-                st.session_state['df_descarga'] = df_d
-                st.session_state['periodo_descarga'] = desc_periodo
-                st.session_state['estacion_descarga'] = seleccion
-                st.success(f"✅ Datos listos: {len(df_d)} registros procesados para {seleccion}")
-            else:
-                st.warning("⚠️ Sin datos para el rango seleccionado.")
-    if 'df_descarga' in st.session_state:
-        df_exp = st.session_state['df_descarga']
-        per_exp = st.session_state['periodo_descarga']
-        with st.expander("📊 Ver Resumen Estadístico"):
-            st.text(generar_resumen_estadistico(df_exp, seleccion))
-        if seleccion == "Embalse" and 'temperatura' in df_exp.columns:
-            df_enr_exp = enriquecer_datos_embalse(df_exp)
-            if not df_enr_exp.empty:
-                st.markdown("### 📊 Consolidado Multitemporal y Promedios (Entradas, Salidas y Balance de Caudales):")
-                tab_b_dia, tab_b_sem, tab_b_mes, tab_b_anu, tab_b_det = st.tabs([
-                    "📅 Diario (24h)",
-                    "📆 Semanal",
-                    "🗓️ Mensual",
-                    "🏆 Anual",
-                    "📋 Detalle Registro a Registro"
-                ])
-                with tab_b_dia:
-                    df_bal_exp = consolidar_balance_diario_embalse(df_enr_exp)
-                    if not df_bal_exp.empty:
-                        st.dataframe(df_bal_exp, use_container_width=True, hide_index=True)
-                with tab_b_sem:
-                    df_bal_sem = consolidar_balance_multitemporal_embalse(df_enr_exp, "Semanal")
-                    if not df_bal_sem.empty:
-                        st.dataframe(df_bal_sem, use_container_width=True, hide_index=True)
-                with tab_b_mes:
-                    df_bal_mes = consolidar_balance_multitemporal_embalse(df_enr_exp, "Mensual")
-                    if not df_bal_mes.empty:
-                        st.dataframe(df_bal_mes, use_container_width=True, hide_index=True)
-                with tab_b_anu:
-                    df_bal_anu = consolidar_balance_multitemporal_embalse(df_enr_exp, "Anual")
-                    if not df_bal_anu.empty:
-                        st.dataframe(df_bal_anu, use_container_width=True, hide_index=True)
-                with tab_b_det:
-                    df_vista_exp = preparar_df_para_exportar(df_exp, "Embalse")
-                    st.dataframe(df_vista_exp, use_container_width=True, hide_index=True)
+    # Descarga Oficial (Exclusiva para Estaciones Físicas con telemetría histórica en BigQuery)
+    if not es_locacion_operativa_series:
+        st.markdown("---")
+        st.subheader("📥 Descarga Oficial de Datos")
+        col_per1, col_per2 = st.columns(2)
+        with col_per1:
+            opciones_periodo = ["Diario (24h)", "Semanal", "Mensual", "Semestral", "Anual"]
+            op_periodo = st.radio("Período predefinido:", opciones_periodo, index=0)
+        with col_per2:
+            op_custom = st.checkbox("📅 Personalizar fechas de descarga")
+        hoy = datetime.now(colombia_tz)
+        if op_custom:
+            c_f1, c_f2 = st.columns(2)
+            with c_f1: f_ini_d = st.date_input("Fecha Inicio:", value=hoy - timedelta(days=7), max_value=hoy)
+            with c_f2: f_fin_d = st.date_input("Fecha Fin:", value=hoy, max_value=hoy)
+            desc_periodo = f"Personalizado ({f_ini_d.strftime('%d/%m/%Y')} - {f_fin_d.strftime('%d/%m/%Y')})"
+        else:
+            dias_map = {"Diario (24h)": 1, "Semanal": 7, "Mensual": 30, "Semestral": 180, "Anual": 365}
+            f_ini_d = hoy - timedelta(days=dias_map.get(op_periodo, 1))
+            f_fin_d = hoy
+            desc_periodo = f"{op_periodo} ({f_ini_d.strftime('%d/%m/%Y')} - {f_fin_d.strftime('%d/%m/%Y')})"
+        # Limpieza automática si la estación seleccionada cambió respecto a los datos cargados en sesión
+        if 'estacion_descarga' in st.session_state and st.session_state['estacion_descarga'] != seleccion:
+            st.session_state.pop('df_descarga', None)
+            st.session_state.pop('periodo_descarga', None)
+            st.session_state.pop('estacion_descarga', None)
+        st.info(f"📊 **Período seleccionado para descarga:** {desc_periodo}")
+        if st.button("📥 Cargar datos para exportar", use_container_width=True):
+            with st.spinner(f"🔄 Procesando datos históricos de {seleccion} en BigQuery..."):
+                df_d = get_historical_data_range(seleccion, f_ini_d, f_fin_d)
+                if not df_d.empty:
+                    st.session_state['df_descarga'] = df_d
+                    st.session_state['periodo_descarga'] = desc_periodo
+                    st.session_state['estacion_descarga'] = seleccion
+                    st.success(f"✅ Datos listos: {len(df_d)} registros procesados para {seleccion}")
+                else:
+                    st.warning("⚠️ Sin datos para el rango seleccionado.")
+        if 'df_descarga' in st.session_state:
+            df_exp = st.session_state['df_descarga']
+            per_exp = st.session_state['periodo_descarga']
+            with st.expander("📊 Ver Resumen Estadístico"):
+                st.text(generar_resumen_estadistico(df_exp, seleccion))
+            if seleccion == "Embalse" and 'temperatura' in df_exp.columns:
+                df_enr_exp = enriquecer_datos_embalse(df_exp)
+                if not df_enr_exp.empty:
+                    st.markdown("### 📊 Consolidado Multitemporal y Promedios (Entradas, Salidas y Balance de Caudales):")
+                    tab_b_dia, tab_b_sem, tab_b_mes, tab_b_anu, tab_b_det = st.tabs([
+                        "📅 Diario (24h)",
+                        "📆 Semanal",
+                        "🗓️ Mensual",
+                        "🏆 Anual",
+                        "📋 Detalle Registro a Registro"
+                    ])
+                    with tab_b_dia:
+                        df_bal_exp = consolidar_balance_diario_embalse(df_enr_exp)
+                        if not df_bal_exp.empty:
+                            st.dataframe(df_bal_exp, use_container_width=True, hide_index=True)
+                    with tab_b_sem:
+                        df_bal_sem = consolidar_balance_multitemporal_embalse(df_enr_exp, "Semanal")
+                        if not df_bal_sem.empty:
+                            st.dataframe(df_bal_sem, use_container_width=True, hide_index=True)
+                    with tab_b_mes:
+                        df_bal_mes = consolidar_balance_multitemporal_embalse(df_enr_exp, "Mensual")
+                        if not df_bal_mes.empty:
+                            st.dataframe(df_bal_mes, use_container_width=True, hide_index=True)
+                    with tab_b_anu:
+                        df_bal_anu = consolidar_balance_multitemporal_embalse(df_enr_exp, "Anual")
+                        if not df_bal_anu.empty:
+                            st.dataframe(df_bal_anu, use_container_width=True, hide_index=True)
+                    with tab_b_det:
+                        df_vista_exp = preparar_df_para_exportar(df_exp, "Embalse")
+                        st.dataframe(df_vista_exp, use_container_width=True, hide_index=True)
+                else:
+                    with st.expander("📋 Ver Matriz de Datos"):
+                        st.dataframe(df_exp, use_container_width=True)
+            elif seleccion == "Surata":
+                df_p_sur = preparar_df_para_exportar(df_exp, "Surata")
+                with st.expander("📋 Ver Matriz Hidrológica Enriquecida (Río Suratá — Majadas)"):
+                    st.dataframe(df_p_sur, use_container_width=True)
             else:
                 with st.expander("📋 Ver Matriz de Datos"):
                     st.dataframe(df_exp, use_container_width=True)
-        elif seleccion == "Surata":
-            df_p_sur = preparar_df_para_exportar(df_exp, "Surata")
-            with st.expander("📋 Ver Matriz Hidrológica Enriquecida (Río Suratá — Majadas)"):
-                st.dataframe(df_p_sur, use_container_width=True)
-        else:
-            with st.expander("📋 Ver Matriz de Datos"):
-                st.dataframe(df_exp, use_container_width=True)
-        c_exp1, c_exp2 = st.columns(2)
-        df_p = preparar_df_para_exportar(df_exp, seleccion)
-        csv_bytes = df_p.to_csv(index=False).encode('utf-8-sig')
-        with c_exp1:
-            try:
-                xlsx_bytes = generar_excel_con_formato(df_exp, seleccion, per_exp)
-                st.download_button("📊 Hoja de Cálculo (.xlsx)", xlsx_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
-                st.caption("✅ Formato Excel oficial amb (con Hoja de Balance 24h / Caudales)")
-            except:
-                st.download_button("📊 Hoja de Datos (CSV)", csv_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.csv", "text/csv", use_container_width=True)
-        with c_exp2:
-            st.download_button("📝 Google Sheets (CSV)", csv_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.csv", "text/csv", use_container_width=True)
-            st.caption("📤 Compatible con Google Sheets")
+            c_exp1, c_exp2 = st.columns(2)
+            df_p = preparar_df_para_exportar(df_exp, seleccion)
+            csv_bytes = df_p.to_csv(index=False).encode('utf-8-sig')
+            with c_exp1:
+                try:
+                    xlsx_bytes = generar_excel_con_formato(df_exp, seleccion, per_exp)
+                    st.download_button("📊 Hoja de Cálculo (.xlsx)", xlsx_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+                    st.caption("✅ Formato Excel oficial amb (con Hoja de Balance 24h / Caudales)")
+                except:
+                    st.download_button("📊 Hoja de Datos (CSV)", csv_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.csv", "text/csv", use_container_width=True)
+            with c_exp2:
+                st.download_button("📝 Google Sheets (CSV)", csv_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.csv", "text/csv", use_container_width=True)
+                st.caption("📤 Compatible con Google Sheets")
 # ------------------------------------------------------------
 # TAB 5: ASISTENTE IA MIMAT-C
 # ------------------------------------------------------------
@@ -9161,7 +9241,15 @@ with tab_matematica:
 
     st.subheader("📐 Fundamentos Físicos, Matemáticos y Normativos")
 
-    st.caption("Transparencia metodológica y ecuaciones de ingeniería implementadas en MIMAT-C26")
+    st.caption("Transparencia metodológica, gobernanza institucional y ecuaciones de ingeniería implementadas en MIMAT-C26")
+
+    st.markdown("""
+    <div style="background: rgba(0, 80, 115, 0.07); border: 1px solid rgba(0, 80, 115, 0.25); border-left: 5px solid #005073; padding: 13px 18px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; color: #1E293B; line-height: 1.55;">
+        🏛️ <strong>Gobernanza Institucional y Autoría Científica (<code>amb S.A. E.S.P.</code>):</strong><br>
+        La consolidación operativa, denominación oficial y despliegue en producción del sistema <strong>MIMAT-C26</strong> fueron posibles gracias al liderazgo visionario y respaldo institucional de la <strong>Ing. Diana Calderón</strong> desde el <strong>Acueducto Metropolitano de Bucaramanga S.A. E.S.P. (amb)</strong>, articulando la investigación aplicada de posgrado de la <strong>Universidad Santo Tomás</strong> (Tesis de Maestría con distinción <em>Meritoria</em>, diciembre de 2026) con la operación real de cuencas y captaciones.<br>
+        <strong>Diseño Arquitectónico, Modelamiento Hidrológico y Desarrollo Cloud/IA:</strong> <strong>Mag. Ing. Edgar Mauricio Mora Rivera</strong> (Ingeniero Electrónico • Esp. en Automatización Industrial • Magíster en Análisis de Datos y Sistemas Inteligentes).
+    </div>
+    """, unsafe_allow_html=True)
 
     with st.expander("📊 1. Modelo de Batimetría Multihaz y Cálculo de Volúmenes (OPS 071-2026)", expanded=True):
 
@@ -9645,9 +9733,11 @@ with tab_matematica:
 
 st.sidebar.markdown("---")
 
-st.sidebar.markdown(f"**Desarrollado por:** {AUTOR}")
+st.sidebar.markdown(f"**Arquitectura y Desarrollo:** {AUTOR}")
 
-st.sidebar.caption("Proyecto MIMAT-C26 • amb s.a. e.s.p.")
+st.sidebar.markdown(f"**Liderazgo Institucional (amb):** {LIDER_INSTITUCIONAL}")
+
+st.sidebar.caption("Proyecto MIMAT-C26 • amb S.A. E.S.P.")
 
 with st.sidebar.expander("🌊 Información del Embalse"):
 
