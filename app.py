@@ -5288,6 +5288,323 @@ def consultar_estadisticas_multitemporales_bigquery():
         print(f"Error consultando estadísticas multitemporales: {e}")
         return pd.DataFrame()
 
+
+def generar_resumen_ejecutivo_caudales_clima_bigquery(
+    df_stats_base: pd.DataFrame,
+    modo_periodo: str = "ANUAL_2026",
+    anio_filtro: int = 2026,
+    mes_filtro: int = None
+) -> dict:
+    """
+    Construye el Resumen Ejecutivo Narrativo Automático (Párrafo único para informes/ICA
+    + Síntesis técnica estructurada + Tabla consolidada de las 7 estaciones físicas)
+    a partir de la matriz diaria compilada de BigQuery.
+    """
+    meses_es_map = {
+        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+        5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+        9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+    }
+    if df_stats_base is None or df_stats_base.empty:
+        msg_vacio = "No hay registros disponibles en BigQuery para generar el resumen hidrometeorológico del período solicitado."
+        return {
+            "etiqueta_periodo": "Sin datos",
+            "parrafo_ejecutivo": msg_vacio,
+            "sintesis_estructurada": msg_vacio,
+            "df_resumen_estaciones": pd.DataFrame()
+        }
+
+    df_s = df_stats_base.copy()
+    df_s['fecha_dt'] = pd.to_datetime(df_s['fecha'], errors='coerce')
+    df_s = df_s[df_s['fecha_dt'].notna()].copy()
+    if df_s.empty:
+        msg_vacio = "No se encontraron fechas válidas en la matriz multitemporal de BigQuery."
+        return {
+            "etiqueta_periodo": "Sin datos",
+            "parrafo_ejecutivo": msg_vacio,
+            "sintesis_estructurada": msg_vacio,
+            "df_resumen_estaciones": pd.DataFrame()
+        }
+
+    max_fecha = df_s['fecha_dt'].max()
+    if modo_periodo == "ULTIMOS_7D":
+        f_ini = max_fecha - pd.Timedelta(days=6)
+        df_p = df_s[df_s['fecha_dt'] >= f_ini].copy()
+        etiqueta_periodo = f"los últimos 7 días ({f_ini.strftime('%d/%m/%Y')} al {max_fecha.strftime('%d/%m/%Y')})"
+    elif modo_periodo == "ULTIMOS_30D":
+        f_ini = max_fecha - pd.Timedelta(days=29)
+        df_p = df_s[df_s['fecha_dt'] >= f_ini].copy()
+        etiqueta_periodo = f"los últimos 30 días ({f_ini.strftime('%d/%m/%Y')} al {max_fecha.strftime('%d/%m/%Y')})"
+    elif modo_periodo == "MES_ESPECIFICO" and mes_filtro is not None:
+        df_p = df_s[(pd.to_numeric(df_s['anio'], errors='coerce') == int(anio_filtro)) & (pd.to_numeric(df_s['mes'], errors='coerce') == int(mes_filtro))].copy()
+        nombre_m = meses_es_map.get(int(mes_filtro), f"Mes {mes_filtro}")
+        etiqueta_periodo = f"{nombre_m} de {int(anio_filtro)}"
+    else:
+        df_p = df_s[pd.to_numeric(df_s['anio'], errors='coerce') == int(anio_filtro)].copy()
+        if df_p.empty:
+            df_p = df_s.copy()
+        min_f = df_p['fecha_dt'].min()
+        etiqueta_periodo = f"la vigencia {int(anio_filtro)} ({min_f.strftime('%d/%m/%Y')} al {max_fecha.strftime('%d/%m/%Y')})"
+
+    if df_p.empty:
+        df_p = df_s.copy()
+
+    filas_tabla = []
+
+    # ------------------------------------------------------------
+    # 1. EMBALSE DE TONA (Cota, Volumen útil OPS 071-2026 y dV/dt)
+    # ------------------------------------------------------------
+    df_emb = df_p[df_p['id_estacion'] == 'Embalse'].copy()
+    if not df_emb.empty:
+        cota_p = pd.to_numeric(df_emb['temp_prom'], errors='coerce')
+        cota_x = pd.to_numeric(df_emb['temp_max'], errors='coerce')
+        cota_n = pd.to_numeric(df_emb['temp_min'], errors='coerce')
+        cota_ini_s = pd.to_numeric(df_emb.get('temp_ini', cota_p), errors='coerce').fillna(cota_p)
+        cota_fin_s = pd.to_numeric(df_emb.get('temp_fin', cota_p), errors='coerce').fillna(cota_p)
+        horas_s = pd.to_numeric(df_emb.get('horas_monitoreadas', 24.0), errors='coerce').fillna(24.0).clip(lower=1.0, upper=24.0)
+        q_crc_s = pd.to_numeric(df_emb.get('q_crc_dia_ls', 25.3), errors='coerce').fillna(25.3)
+        q_mg_s = cota_p.apply(lambda c: calcular_caudal_morning_glory(float(c))[1] if pd.notna(c) else 0.0)
+        q_out_s = q_crc_s + q_mg_s + 51.0
+        v_ini_m3 = cota_ini_s.apply(lambda c: interpolar_volumen(float(c)) * 1_000_000.0 if pd.notna(c) else 0.0)
+        v_fin_m3 = cota_fin_s.apply(lambda c: interpolar_volumen(float(c)) * 1_000_000.0 if pd.notna(c) else 0.0)
+        dv_dt_ls = ((v_fin_m3 - v_ini_m3) / (horas_s * 3600.0)) * 1000.0
+        q_in_s = (dv_dt_ls + q_out_s).clip(lower=0.0, upper=9500.0)
+        vol_in_tot_hm3 = float((q_in_s * horas_s * 3.6).sum() / 1_000_000.0)
+        vol_crc_tot_hm3 = float((q_crc_s * horas_s * 3.6).sum() / 1_000_000.0)
+
+        cota_emb_prom = float(cota_p.mean()) if cota_p.notna().any() else float(get_cota_embalse_actual_segura())
+        cota_emb_max = float(cota_x.max()) if cota_x.notna().any() else cota_emb_prom
+        cota_emb_min = float(cota_n.min()) if cota_n.notna().any() else cota_emb_prom
+        q_crc_med = float(q_crc_s.mean())
+        hid_emb = calcular_hidraulica_embalse(cota_emb_prom, q_crc_med)
+        vol_util_hm3 = float(hid_emb['volumen_util_hm3'])
+        pct_util = float(hid_emb['porcentaje_util'])
+        q_in_med = float(q_in_s.mean())
+        q_in_max = float(q_in_s.max())
+        q_mg_max = float(cota_x.apply(lambda c: calcular_caudal_morning_glory(float(c))[1] if pd.notna(c) else 0.0).max())
+        dias_rebose = int((cota_x > NIVEL_REBOSE_EMBALSE).sum())
+        dias_emb = len(df_emb)
+    else:
+        cota_emb_prom = float(get_cota_embalse_actual_segura())
+        cota_emb_max = cota_emb_prom
+        cota_emb_min = cota_emb_prom
+        q_crc_med = float(q_salida_crc_actual) if 'q_salida_crc_actual' in globals() else 25.3
+        hid_emb = calcular_hidraulica_embalse(cota_emb_prom, q_crc_med)
+        vol_util_hm3 = float(hid_emb['volumen_util_hm3'])
+        pct_util = float(hid_emb['porcentaje_util'])
+        q_in_med, q_in_max, q_mg_max = 0.0, 0.0, float(hid_emb['q_rebose_ls'])
+        vol_in_tot_hm3, vol_crc_tot_hm3 = 0.0, 0.0
+        dias_rebose = 1 if cota_emb_prom > NIVEL_REBOSE_EMBALSE else 0
+        dias_emb = 0
+
+    filas_tabla.append({
+        "Estación": "🌊 Embalse Tona",
+        "Cuenca / Rol": "Cuenca Río Tona (Regulación)",
+        "Días Datos": dias_emb,
+        "Indicador Medio": f"Cota {cota_emb_prom:.2f} msnm | Entrada {q_in_med:,.0f} L/s",
+        "Máximo / Pico": f"Cota máx {cota_emb_max:.2f} msnm | Pico día {q_in_max:,.0f} L/s",
+        "Acumulado / Balance": f"Vol. útil {vol_util_hm3:.2f} hm³ ({pct_util:.1f}%) • {dias_rebose} d en rebose",
+        "Observación Operativa": f"CRC media {q_crc_med:,.0f} L/s ({vol_crc_tot_hm3:.2f} hm³) • Entrada {vol_in_tot_hm3:.2f} hm³"
+    })
+
+    # ------------------------------------------------------------
+    # 2. RÍO SURATÁ - SECTOR MAJADAS (Curva oficial -4 cm IDEAM)
+    # ------------------------------------------------------------
+    df_sur = df_p[df_p['id_estacion'] == 'Surata'].copy()
+    q_sur_med_list, q_sur_max_list, h_mira_list, h_mira_max_list = [], [], [], []
+    if not df_sur.empty:
+        for _, r_s in df_sur.iterrows():
+            ll_d = pd.to_numeric(r_s.get('lluvia_diaria'), errors='coerce')
+            n_lec = max(1, int(pd.to_numeric(r_s.get('total_lecturas'), errors='coerce') or 1))
+            t_p = pd.to_numeric(r_s.get('temp_prom'), errors='coerce')
+            t_m = pd.to_numeric(r_s.get('temp_max'), errors='coerce')
+            hm_x = pd.to_numeric(r_s.get('hum_max'), errors='coerce')
+
+            q_d = np.nan
+            if pd.notna(ll_d) and ll_d > 50.0:
+                q_d = float(ll_d) / n_lec
+            elif pd.notna(t_p) and 0.20 <= float(t_p) <= 4.50:
+                q_d = calcular_caudal_mira_majadas(float(t_p), aplicar_offset_ideam=True)[1]
+
+            q_x_d = np.nan
+            if pd.notna(t_m) and 0.20 <= float(t_m) <= 4.50:
+                q_x_d = calcular_caudal_mira_majadas(float(t_m), aplicar_offset_ideam=True)[1]
+            elif pd.notna(hm_x) and 0.50 <= float(hm_x) <= 60.0:
+                q_x_d = float(hm_x) * 1000.0
+            elif pd.notna(q_d):
+                q_x_d = q_d
+
+            if pd.notna(q_d):
+                q_sur_med_list.append(float(q_d))
+            if pd.notna(q_x_d):
+                q_sur_max_list.append(float(q_x_d))
+
+            if pd.notna(t_p) and 0.20 <= float(t_p) <= 4.50:
+                h_mira_list.append(max(0.05, float(t_p) - OFFSET_SENSOR_IDEAM_MAJADAS))
+            elif pd.notna(q_d):
+                h_mira_list.append(calcular_nivel_desde_caudal_majadas(float(q_d)))
+
+            if pd.notna(t_m) and 0.20 <= float(t_m) <= 4.50:
+                h_mira_max_list.append(max(0.05, float(t_m) - OFFSET_SENSOR_IDEAM_MAJADAS))
+            elif pd.notna(q_x_d):
+                h_mira_max_list.append(calcular_nivel_desde_caudal_majadas(float(q_x_d)))
+
+    if q_sur_med_list:
+        q_sur_med = float(np.mean(q_sur_med_list))
+        q_sur_min = float(np.min(q_sur_med_list))
+        q_sur_max = float(np.max(q_sur_max_list)) if q_sur_max_list else float(np.max(q_sur_med_list))
+        h_sur_med = float(np.mean(h_mira_list)) if h_mira_list else calcular_nivel_desde_caudal_majadas(q_sur_med)
+        h_sur_max = float(np.max(h_mira_max_list)) if h_mira_max_list else h_sur_med
+        dias_crec_sur = sum(1 for qv in q_sur_max_list if qv >= 3800.0)
+        dias_sur = len(df_sur)
+    else:
+        info_maj_fb = sincronizar_fews_ideam_surata_bigquery()
+        q_sur_med = float(info_maj_fb.get('caudal_ls', 2400.0))
+        q_sur_min = q_sur_med
+        q_sur_max = q_sur_med
+        h_sur_med = float(info_maj_fb.get('nivel_m', 1.05))
+        h_sur_max = h_sur_med
+        dias_crec_sur = 0
+        dias_sur = 0
+
+    filas_tabla.append({
+        "Estación": "⚡ Río Suratá (Majadas)",
+        "Cuenca / Rol": "Suratá + Rebose Tona → Bosconia",
+        "Días Datos": dias_sur,
+        "Indicador Medio": f"Q medio {q_sur_med:,.0f} L/s ({q_sur_med/1000.0:.2f} m³/s)",
+        "Máximo / Pico": f"Q pico {q_sur_max:,.0f} L/s ({q_sur_max/1000.0:.2f} m³/s)",
+        "Acumulado / Balance": f"Rango {q_sur_min:,.0f}–{q_sur_max:,.0f} L/s • {dias_crec_sur} d ≥3,800 L/s",
+        "Observación Operativa": f"Mira amb med {h_sur_med:.2f} m (máx {h_sur_max:.2f} m) | Cubre Toma Bosconia"
+    })
+
+    # ------------------------------------------------------------
+    # 3. ESTACIONES METEOROLÓGICAS (Páramo vs. Bosque Altoandino)
+    # ------------------------------------------------------------
+    meta_clima_cuenca = {
+        "Yerbabuena": ("Cuenca Alta Tona (Páramo 3,381 m)", "paramo"),
+        "Monsalve": ("Cuenca Alta Suratá (Páramo 3,340 m)", "paramo"),
+        "La_Mariana": ("Divisoria Río Frío (2,436 m)", "media"),
+        "Vegas_del_Quemado": ("Cuenca Tona Media (2,259 m)", "media"),
+        "El_Pajal": ("Cuenca Tona Media (2,163 m)", "media")
+    }
+    stats_met = {}
+    for est_k in ["Yerbabuena", "Monsalve", "La_Mariana", "Vegas_del_Quemado", "El_Pajal"]:
+        df_m = df_p[df_p['id_estacion'] == est_k].copy()
+        cuenca_lbl, piso_lbl = meta_clima_cuenca[est_k]
+        if not df_m.empty:
+            ll_s = pd.to_numeric(df_m['lluvia_diaria'], errors='coerce').fillna(0.0)
+            pk_1h_s = pd.to_numeric(df_m['lluvia_pico_horario'], errors='coerce').fillna(0.0)
+            tp_s = pd.to_numeric(df_m['temp_prom'], errors='coerce')
+            tp_s = tp_s[(tp_s > 0.0) & (tp_s < 40.0)]
+            tn_s = pd.to_numeric(df_m['temp_min'], errors='coerce')
+            tn_s = tn_s[(tn_s > 0.0) & (tn_s < 40.0)]
+            tx_s = pd.to_numeric(df_m['temp_max'], errors='coerce')
+            tx_s = tx_s[(tx_s > 0.0) & (tx_s < 45.0)]
+            hm_s = pd.to_numeric(df_m['hum_prom'], errors='coerce')
+            hm_s = hm_s[(hm_s > 1.0) & (hm_s <= 100.0)]
+
+            ll_tot = float(ll_s.sum())
+            pk_24h = float(ll_s.max())
+            pk_1h = float(pk_1h_s.max())
+            d_lluv = int((ll_s > 0.1).sum())
+            t_med = float(tp_s.mean()) if not tp_s.empty else None
+            t_min = float(tn_s.min()) if not tn_s.empty else None
+            t_max = float(tx_s.max()) if not tx_s.empty else None
+            h_med = float(hm_s.mean()) if not hm_s.empty else None
+            d_reg = len(df_m)
+        else:
+            ll_tot, pk_24h, pk_1h, d_lluv, d_reg = 0.0, 0.0, 0.0, 0, 0
+            t_med, t_min, t_max, h_med = None, None, None, None
+
+        stats_met[est_k] = {
+            "nombre": est_k.replace("_", " "),
+            "piso": piso_lbl,
+            "lluvia_tot": ll_tot,
+            "pico_24h": pk_24h,
+            "pico_1h": pk_1h,
+            "dias_lluv": d_lluv,
+            "temp_med": t_med,
+            "temp_min": t_min,
+            "temp_max": t_max,
+            "hum_med": h_med,
+            "dias_reg": d_reg
+        }
+        t_txt = f"{t_med:.1f} °C ({t_min:.1f}–{t_max:.1f} °C)" if (t_med is not None and t_min is not None and t_max is not None) else "Sensor virtual / N/D"
+        h_txt = f"HR {h_med:.0f}%" if h_med is not None else "HR N/D"
+        filas_tabla.append({
+            "Estación": f"🌦️ {est_k.replace('_', ' ')}",
+            "Cuenca / Rol": cuenca_lbl,
+            "Días Datos": d_reg,
+            "Indicador Medio": f"{t_txt} | {h_txt}",
+            "Máximo / Pico": f"Pico 1h: {pk_1h:.1f} mm/h • 24h: {pk_24h:.1f} mm",
+            "Acumulado / Balance": f"Lluvia acum: {ll_tot:,.1f} mm ({d_lluv} d lluvia)",
+            "Observación Operativa": f"Promedio diario {ll_tot / max(1, d_reg):.1f} mm/d"
+        })
+
+    est_con_datos = [v for v in stats_met.values() if v["dias_reg"] > 0]
+    if est_con_datos:
+        top_acum = max(est_con_datos, key=lambda x: x["lluvia_tot"])
+        top_pico1h = max(est_con_datos, key=lambda x: x["pico_1h"])
+        temps_paramo = [v["temp_med"] for v in est_con_datos if v["piso"] == "paramo" and v["temp_med"] is not None]
+        temps_media = [v["temp_med"] for v in est_con_datos if v["piso"] == "media" and v["temp_med"] is not None]
+        hums_all = [v["hum_med"] for v in est_con_datos if v["hum_med"] is not None]
+        lluv_paramo = sum(v["lluvia_tot"] for v in est_con_datos if v["piso"] == "paramo") / max(1, sum(1 for v in est_con_datos if v["piso"] == "paramo"))
+        lluv_media = sum(v["lluvia_tot"] for v in est_con_datos if v["piso"] == "media") / max(1, sum(1 for v in est_con_datos if v["piso"] == "media"))
+        t_paramo_txt = f"{np.mean(temps_paramo):.1f} °C" if temps_paramo else "~9.5 °C"
+        t_media_txt = f"{np.mean(temps_media):.1f} °C" if temps_media else "~14.5 °C"
+        hum_glob_txt = f"{np.mean(hums_all):.0f}%" if hums_all else ">85%"
+    else:
+        top_acum = {"nombre": "Vegas del Quemado", "lluvia_tot": 0.0, "dias_lluv": 0}
+        top_pico1h = {"nombre": "Vegas del Quemado", "pico_1h": 0.0}
+        t_paramo_txt, t_media_txt, hum_glob_txt = "~9.5 °C", "~14.5 °C", ">85%"
+        lluv_paramo, lluv_media = 0.0, 0.0
+
+    estado_rebose_narr = (
+        f"registrando {dias_rebose} días con vertimiento por el rebosadero Morning Glory (cota > 885.75 msnm, pico estimado de descarga {q_mg_max:,.0f} L/s)"
+        if dias_rebose > 0
+        else f"manteniendo la totalidad del almacenamiento regulado dentro del vaso sin superar la cresta de rebose (885.75 msnm)"
+    )
+    cobertura_bosconia = (
+        f"cubriendo holgadamente la demanda media de Captación Bosconia (900–1,200 L/s) con {dias_crec_sur} días en pulso de creciente (≥ 3,800 L/s)"
+        if q_sur_med >= 1200.0
+        else f"requiriendo vigilancia sobre la bocatoma Toma Bosconia (900–1,200 L/s)"
+    )
+
+    parrafo_ejecutivo = (
+        f"Durante {etiqueta_periodo}, el monitoreo integrado de la red hidrometeorológica del amb (MIMAT-C26) evidenció un régimen climático de montaña húmeda "
+        f"con alta humedad relativa media del {hum_glob_txt} y contraste térmico marcado entre el piso de páramo (Yerbabuena y Monsalve sobre los 3,340 msnm, media de {t_paramo_txt}, "
+        f"promedio pluvial de {lluv_paramo:,.1f} mm) y el bosque altoandino de Tona y divisoria con Río Frío (La Mariana, Vegas del Quemado y El Pajal entre 2,163 y 2,436 msnm, "
+        f"media de {t_media_txt}, promedio pluvial de {lluv_media:,.1f} mm); la estación con mayor precipitación acumulada fue {top_acum['nombre']} ({top_acum['lluvia_tot']:,.1f} mm en "
+        f"{top_acum['dias_lluv']} días lluviosos) y la mayor intensidad horaria se presentó en {top_pico1h['nombre']} ({top_pico1h['pico_1h']:.1f} mm/h), sosteniendo de manera continua el flujo base de las cuencas. "
+        f"En respuesta hidrológica, el Embalse de Tona operó con una cota media calibrada de {cota_emb_prom:.2f} msnm (rango {cota_emb_min:.2f} a {cota_emb_max:.2f} msnm) equivalente a un volumen útil medio de "
+        f"{vol_util_hm3:.2f} hm³ ({pct_util:.1f}% de su capacidad útil según batimetría OPS 071-2026), impulsado por un aporte medio de cuenca de {q_in_med:,.0f} L/s (pico diario de {q_in_max:,.0f} L/s) frente a una "
+        f"extracción media por válvula CRC Bosconia de {q_crc_med:,.0f} L/s, {estado_rebose_narr}. Por su parte, el Río Suratá en el Sector Majadas presentó un caudal medio de {q_sur_med:,.0f} L/s "
+        f"({q_sur_med/1000.0:.2f} m³/s, nivel medio en mira calibrada amb de {h_sur_med:.2f} m), oscilando entre un mínimo diario de {q_sur_min:,.0f} L/s y un pico máximo de {q_sur_max:,.0f} L/s ({q_sur_max/1000.0:.2f} m³/s; "
+        f"mira máx {h_sur_max:.2f} m), {cobertura_bosconia}."
+    )
+
+    sintesis_estructurada = (
+        f"📌 **Período analizado en BigQuery:** {etiqueta_periodo}\n\n"
+        f"**1. Comportamiento Climático por Pisos Térmicos y Cuencas**\n"
+        f"- **Páramo (> 3,340 msnm — Yerbabuena y Monsalve):** Temperatura media de `{t_paramo_txt}`, precipitación media acumulada de `{lluv_paramo:,.1f} mm` y recarga continua de flujo base hacia Tona (Yerbabuena) y Suratá (Monsalve).\n"
+        f"- **Bosque Altoandino (2,163–2,436 msnm — La Mariana, Vegas del Quemado y El Pajal):** Temperatura media de `{t_media_txt}`, lluvia media de `{lluv_media:,.1f} mm` y humedad relativa media global del `{hum_glob_txt}`.\n"
+        f"- **Extremos Pluviales del Período:** Mayor acumulado en **{top_acum['nombre']}** (`{top_acum['lluvia_tot']:,.1f} mm` en `{top_acum['dias_lluv']}` días con lluvia); pico horario máximo en **{top_pico1h['nombre']}** (`{top_pico1h['pico_1h']:.1f} mm/h`).\n\n"
+        f"**2. Hidrología y Balance de Masas — Embalse de Tona (Batimetría OPS 071-2026)**\n"
+        f"- **Cota Calibrada (`-4 cm OTT`):** Media **`{cota_emb_prom:.2f} msnm`** (mín `{cota_emb_min:.2f}` / máx `{cota_emb_max:.2f} msnm`), volumen útil medio **`{vol_util_hm3:.2f} hm³` (`{pct_util:.1f}%`)**.\n"
+        f"- **Entradas vs. Salidas (`dV/dt`):** Aporte medio de afluentes **`{q_in_med:,.0f} L/s`** (pico diario `{q_in_max:,.0f} L/s`, `{vol_in_tot_hm3:.2f} hm³` ingresados); extracción media CRC Bosconia **`{q_crc_med:,.0f} L/s`** (`{vol_crc_tot_hm3:.2f} hm³`); `{dias_rebose}` días sobre cresta *Morning Glory* (`885.75 msnm`).\n\n"
+        f"**3. Régimen Fluvial — Río Suratá en Sector Majadas (Curva `-4 cm IDEAM`)**\n"
+        f"- **Caudal Fluvial:** Promedio **`{q_sur_med:,.0f} L/s`** (`{q_sur_med/1000.0:.2f} m³/s`), mínimo diario `{q_sur_min:,.0f} L/s` y pico máximo **`{q_sur_max:,.0f} L/s`** (`{q_sur_max/1000.0:.2f} m³/s`).\n"
+        f"- **Nivel en Mira `amb` y Operación Bosconia:** Nivel medio `{h_sur_med:.2f} m` (máx `{h_sur_max:.2f} m`), `{dias_crec_sur}` días con pulsos ≥ `3,800 L/s`, garantizando el abastecimiento hacia **Captación Bosconia (`900–1,200 L/s`)**."
+    )
+
+    return {
+        "etiqueta_periodo": etiqueta_periodo,
+        "parrafo_ejecutivo": parrafo_ejecutivo,
+        "sintesis_estructurada": sintesis_estructurada,
+        "df_resumen_estaciones": pd.DataFrame(filas_tabla)
+    }
+
+
 def render_eventos_significativos_estadisticas():
     """
     Renderiza la pestana oficial de Eventos Significativos y Estadisticas Climatologicas Multitemporales.
@@ -5754,6 +6071,83 @@ def render_eventos_significativos_estadisticas():
         if df_stats_base.empty:
             st.warning("⚠️ No se pudieron obtener los datos consolidados de BigQuery en este momento.")
             return
+
+        with st.expander("📝 Resumen Ejecutivo Automático de Caudales y Clima — Red MIMAT-C26 (Listo para Informes / ICA 44)", expanded=True):
+            c_res_p, c_res_fmt = st.columns([1.15, 1.35])
+            df_dates_res = df_stats_base.copy()
+            df_dates_res['anio_n'] = pd.to_numeric(df_dates_res['anio'], errors='coerce')
+            df_dates_res['mes_n'] = pd.to_numeric(df_dates_res['mes'], errors='coerce')
+            meses_disp = (
+                df_dates_res[['anio_n', 'mes_n']]
+                .dropna()
+                .drop_duplicates()
+                .sort_values(['anio_n', 'mes_n'], ascending=[False, False])
+            )
+            opciones_res_per = [
+                ("ANUAL_2026", 2026, None, "🏆 Consolidado Anual 2026 (Todas las Estaciones)"),
+                ("ULTIMOS_30D", 2026, None, "📅 Últimos 30 Días"),
+                ("ULTIMOS_7D", 2026, None, "📆 Últimos 7 Días")
+            ]
+            for _, rm_p in meses_disp.iterrows():
+                an_i = int(rm_p['anio_n'])
+                ms_i = int(rm_p['mes_n'])
+                opciones_res_per.append(("MES_ESPECIFICO", an_i, ms_i, f"🗓️ {meses_es.get(ms_i, str(ms_i))} {an_i}"))
+
+            sel_res_per = c_res_p.selectbox(
+                "Período a resumir:",
+                opciones_res_per,
+                index=0,
+                format_func=lambda x: x[3],
+                key="res_ejec_periodo_sel"
+            )
+            fmt_res_sel = c_res_fmt.radio(
+                "Formato de salida:",
+                ["📄 Párrafo Ejecutivo Integral (1 Párrafo — Informes / WhatsApp)", "📋 Síntesis Técnica Estructurada (Por Subsistema)"],
+                index=0,
+                horizontal=True,
+                key="res_ejec_formato_sel"
+            )
+            res_obj = generar_resumen_ejecutivo_caudales_clima_bigquery(
+                df_stats_base,
+                modo_periodo=sel_res_per[0],
+                anio_filtro=sel_res_per[1],
+                mes_filtro=sel_res_per[2]
+            )
+            if "Párrafo" in fmt_res_sel:
+                texto_res_activo = res_obj["parrafo_ejecutivo"]
+                st.markdown(f"""
+                <div style="background: rgba(0, 80, 115, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); border-left: 5px solid #00CC96; padding: 14px 18px; border-radius: 10px; margin: 6px 0 10px 0; color: #F1F5F9; font-size: 13.5px; line-height: 1.6; text-align: justify;">
+                    <div style="font-weight: 700; color: #64FFDA; margin-bottom: 6px;">📌 Síntesis Narrativa — {res_obj['etiqueta_periodo']}</div>
+                    {texto_res_activo}
+                </div>
+                """, unsafe_allow_html=True)
+            else:
+                texto_res_activo = res_obj["sintesis_estructurada"]
+                st.markdown(texto_res_activo)
+
+            st.caption("📋 Haz clic en el ícono de copiar (esquina superior derecha del recuadro) para pegar directamente en informes, correos o WhatsApp:")
+            st.code(texto_res_activo, language="text")
+
+            c_dl1, c_dl2 = st.columns(2)
+            c_dl1.download_button(
+                label="📥 Descargar Párrafo Resumen (.txt)",
+                data=texto_res_activo.encode("utf-8-sig"),
+                file_name=f"resumen_mimat_{sel_res_per[0].lower()}.txt",
+                mime="text/plain",
+                use_container_width=True,
+                key="dl_res_txt_stat"
+            )
+            df_res_est = res_obj["df_resumen_estaciones"]
+            if not df_res_est.empty:
+                c_dl2.download_button(
+                    label="📊 Descargar Matriz Consolidada 7 Estaciones (.csv)",
+                    data=df_res_est.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"matriz_resumen_7_estaciones_{sel_res_per[0].lower()}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                    key="dl_res_csv_stat"
+                )
+                st.dataframe(df_res_est, use_container_width=True, hide_index=True)
 
         c_st_cat, c_st1, c_st2, c_st3 = st.columns([1.15, 1.15, 1.0, 1.25])
         orden_oficial = ["Embalse", "Surata", "La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve"]
@@ -9087,17 +9481,58 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
     """
     Motor Analítico Inteligente en Lenguaje Natural conectado en vivo a BigQuery
     para responder cualquier consulta sobre el Embalse Tona, el Río Suratá en Majadas,
-    estaciones, lluvias, temperaturas, vientos, presión barométrica y sensores virtuales.
+    estaciones, lluvias, temperaturas, vientos, presión barométrica, sensores virtuales
+    y resúmenes ejecutivos consolidados (2026, mensual, 30d o 7d).
     """
     p_low = pregunta.lower()
     ahora_q = datetime.now(colombia_tz)
+
+    # Detectar si solicita párrafo o resumen ejecutivo multitemporal (2026 / anual / mensual / ICA)
+    meses_nombre_num = {
+        "enero": 1, "febrero": 2, "marzo": 3, "abril": 4,
+        "mayo": 5, "junio": 6, "julio": 7, "agosto": 8,
+        "septiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12
+    }
+    mes_detectado = next((m_num for m_nom, m_num in meses_nombre_num.items() if m_nom in p_low), None)
+    pide_resumen_ejecutivo = any(k in p_low for k in [
+        "2026", "anual", "año", "ano", "parrafo", "párrafo", "resumen",
+        "comportamiento", "ica", "consolidado", "informe"
+    ]) or (mes_detectado is not None)
+
+    bloque_resumen_ia = ""
+    if pide_resumen_ejecutivo:
+        try:
+            df_st_ia = consultar_estadisticas_multitemporales_bigquery()
+            if mes_detectado is not None:
+                modo_p = "MES_ESPECIFICO"
+            elif "7 d" in p_low or "siete d" in p_low or "semana" in p_low:
+                modo_p = "ULTIMOS_7D"
+            elif "30 d" in p_low or "último mes" in p_low or "ultimo mes" in p_low:
+                modo_p = "ULTIMOS_30D"
+            else:
+                modo_p = "ANUAL_2026"
+            res_ia = generar_resumen_ejecutivo_caudales_clima_bigquery(
+                df_st_ia,
+                modo_periodo=modo_p,
+                anio_filtro=2026,
+                mes_filtro=mes_detectado
+            )
+            bloque_resumen_ia = (
+                f"#### 📝 Párrafo Resumen Ejecutivo de Caudales y Clima ({res_ia['etiqueta_periodo']})\n"
+                f"*Listo para copiar en informes técnicos, ICA 44 o WhatsApp (usa el ícono de copiar en el recuadro):*\n\n"
+                f"```text\n{res_ia['parrafo_ejecutivo']}\n```\n\n"
+                f"{res_ia['sintesis_estructurada']}\n\n---\n\n"
+            )
+        except Exception as ex_res_ia:
+            bloque_resumen_ia = f"*(Nota: no fue posible compilar el resumen multitemporal adicional: {ex_res_ia})*\n\n"
+
     # Detectar ventana temporal solicitada en la pregunta
     horas_q = 24
     label_ventana = "últimas 24 horas"
     if "semana" in p_low or "7 d" in p_low or "siete d" in p_low:
         horas_q = 168
         label_ventana = "últimos 7 días (168h)"
-    elif "mes" in p_low or "30 d" in p_low or "octubre" in p_low:
+    elif "mes" in p_low or "30 d" in p_low or mes_detectado is not None:
         horas_q = 720
         label_ventana = "últimos 30 días"
     elif "48" in p_low or "dos d" in p_low or "2 d" in p_low or "ayer" in p_low:
@@ -9172,7 +9607,8 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
         return (
             f"### 🤖 Respuesta Analítica MIMAT-C26 ({ahora_q.strftime('%Y-%m-%d %H:%M COT')})\n"
             f"**Consulta analizada en BigQuery ({label_ventana}):** *\"{pregunta}\"*\n\n"
-            f"#### 🌊 1. Estado Hidráulico del Embalse Tona\n"
+            + bloque_resumen_ia +
+            f"#### 🌊 1. Estado Hidráulico en Vivo del Embalse Tona\n"
             f"- **Cota Calibrada Actual:** **`{cota_ia:.2f} msnm`** ({estado_rebose_txt})\n"
             f"- **Volumen Total / Útil:** `{hid_ia['volumen_total_hm3']:.2f} hm³` totales / **`{hid_ia['volumen_util_hm3']:.2f} hm³` útiles (`{hid_ia['porcentaje_util']:.1f}%`)**\n"
             f"- **Extracción Válvula CRC Bosconia:** `{q_salida_crc_actual:,.0f} L/s`\n\n"
@@ -9189,30 +9625,44 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
         return f"⚠️ Error al consultar BigQuery: {ex_q}"
 with tab_ia:
     st.subheader("🤖 Asistente Inteligente MIMAT-C26")
-    st.caption("Consultas hidrológicas, batimétricas y meteorológicas en lenguaje natural conectadas en vivo a Google BigQuery.")
+    st.caption("Consultas hidrológicas, batimétricas, resúmenes ejecutivos 2026 y meteorológicas en lenguaje natural conectadas en vivo a Google BigQuery.")
     ia_online, detalle_ia = verificar_salud_agente_ia()
     st.success(f"✅ Agente IA MIMAT-C conectado y operativo ({detalle_ia})")
+    c_q1, c_q2, c_q3 = st.columns(3)
+    btn_res_prompt = None
+    if c_q1.button("📝 Párrafo Resumen Caudales y Clima 2026", use_container_width=True, key="ia_btn_res_2026"):
+        btn_res_prompt = "Haz un párrafo resumen del comportamiento de los caudales y clima del 2026 en nuestras estaciones"
+    if c_q2.button("📊 Resumen Ejecutivo Últimos 30 Días", use_container_width=True, key="ia_btn_res_30d"):
+        btn_res_prompt = "Dame el párrafo resumen del comportamiento de caudales y clima de los últimos 30 días en nuestras estaciones"
+    if c_q3.button("🌊 Balance en Vivo Embalse y Suratá", use_container_width=True, key="ia_btn_bal_vivo"):
+        btn_res_prompt = "Cuál es el balance actual en vivo del Embalse de Tona, Río Suratá Majadas y lluvias de hoy"
     if "messages" not in st.session_state: st.session_state.messages = []
     for m in st.session_state.messages:
         with st.chat_message(m["role"]): st.markdown(m["content"])
-    p_user = st.chat_input("Escribe tu pregunta sobre el embalse, el Río Suratá en Majadas, lluvias, vientos o cualquier estación...")
-    if p_user:
-        st.session_state.messages.append({"role": "user", "content": p_user})
-        with st.chat_message("user"): st.markdown(p_user)
+    p_user = st.chat_input("Escribe tu pregunta sobre el resumen 2026, embalse, Río Suratá en Majadas, lluvias o cualquier estación...")
+    prompt_activo = btn_res_prompt or p_user
+    if prompt_activo:
+        st.session_state.messages.append({"role": "user", "content": prompt_activo})
+        with st.chat_message("user"): st.markdown(prompt_activo)
         with st.chat_message("assistant"):
-            with st.spinner("🤔 Analizando telemetría en BigQuery..."):
+            with st.spinner("🤔 Compilando resumen y telemetría oficial en BigQuery..."):
                 ans = None
-                try:
-                    r_ia = requests.post(AGENTE_API_URL, json={"prompt": p_user}, timeout=18)
-                    if r_ia.status_code == 200:
-                        data_ia = r_ia.json()
-                        ans_cand = data_ia.get("mensaje") or data_ia.get("respuesta") or data_ia.get("response")
-                        if ans_cand and "error" not in str(ans_cand).lower()[:30]:
-                            ans = ans_cand
-                except Exception:
-                    ans = None
+                p_act_low = prompt_activo.lower()
+                es_consulta_resumen_local = (btn_res_prompt is not None) or any(
+                    k in p_act_low for k in ["2026", "anual", "año", "ano", "parrafo", "párrafo", "resumen", "comportamiento", "ica", "consolidado"]
+                )
+                if not es_consulta_resumen_local:
+                    try:
+                        r_ia = requests.post(AGENTE_API_URL, json={"prompt": prompt_activo}, timeout=18)
+                        if r_ia.status_code == 200:
+                            data_ia = r_ia.json()
+                            ans_cand = data_ia.get("mensaje") or data_ia.get("respuesta") or data_ia.get("response")
+                            if ans_cand and "error" not in str(ans_cand).lower()[:30]:
+                                ans = ans_cand
+                    except Exception:
+                        ans = None
                 if not ans:
-                    ans = responder_consulta_ia_bigquery_directo(p_user)
+                    ans = responder_consulta_ia_bigquery_directo(prompt_activo)
                 st.markdown(ans)
                 st.session_state.messages.append({"role": "assistant", "content": ans})
         st.rerun()
