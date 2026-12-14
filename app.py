@@ -5180,8 +5180,8 @@ def consultar_picos_surata_bigquery(dias=90):
         print(f"Error consultando picos de Suratá en BigQuery: {e}")
         return pd.DataFrame()
 
-@st.cache_data(ttl=600)
-def consultar_estadisticas_multitemporales_bigquery():
+@st.cache_data(ttl=600, show_spinner=False)
+def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
     """
     Agrupa en BigQuery los datos diarios de todas las estaciones desde el inicio del registro 2026.
     A partir de esta matriz base diaria se calculan las estadísticas semanales, mensuales
@@ -5200,6 +5200,7 @@ def consultar_estadisticas_multitemporales_bigquery():
             SAFE_CAST(humedad AS FLOAT64) as hum,
             LAG(SAFE_CAST(precipitacion AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) as prev_p,
             LAG(SAFE_CAST(temperatura AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) as prev_t,
+            LEAD(SAFE_CAST(temperatura AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) as next_t,
             LAG(SAFE_CAST(humedad AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) as prev_h
           FROM `gen-lang-client-0342049346.amb_hidrologia.telemetria_estaciones`
           WHERE timestamp IS NOT NULL
@@ -5219,10 +5220,25 @@ def consultar_estadisticas_multitemporales_bigquery():
             ts_unix,
             fecha,
             CASE
-              WHEN id_estacion IN ('El_Pajal', 'Yerbabuena', 'La_Mariana', 'Vegas_del_Quemado', 'Monsalve')
-                   AND precip_raw > 0 AND precip_raw < 10.0
-                   AND precip_raw = prev_p AND temp = prev_t AND hum = prev_h
-              THEN 0.0
+              WHEN id_estacion IN ('El_Pajal', 'Yerbabuena', 'La_Mariana', 'Vegas_del_Quemado', 'Monsalve') THEN (
+                CASE
+                  WHEN precip_raw IS NULL OR precip_raw < 0.0 OR precip_raw > 95.0 THEN 0.0
+                  WHEN precip_raw > 0.0 AND prev_p IS NOT NULL
+                       AND ABS(precip_raw - prev_p) < 0.0001
+                       AND ABS(IFNULL(temp, 0.0) - IFNULL(prev_t, 0.0)) < 0.0001
+                       AND ABS(IFNULL(hum, 0.0) - IFNULL(prev_h, 0.0)) < 0.0001
+                  THEN 0.0
+                  ELSE precip_raw
+                END
+              )
+              WHEN id_estacion = 'Surata' THEN (
+                CASE
+                  WHEN precip_raw IS NULL OR precip_raw < 0.0 OR precip_raw > 90000.0 THEN 0.0
+                  WHEN prev_t IS NOT NULL AND next_t IS NOT NULL AND ABS(IFNULL(temp, prev_t) - prev_t) > 0.22 AND ABS(next_t - prev_t) < 0.10
+                  THEN (CASE WHEN prev_p >= 0.0 AND prev_p <= 90000.0 THEN prev_p ELSE 0.0 END)
+                  ELSE precip_raw
+                END
+              )
               ELSE IFNULL(precip_raw, 0.0)
             END as precip,
             IFNULL(precip_raw, 0.0) as precip_raw,
@@ -5230,9 +5246,20 @@ def consultar_estadisticas_multitemporales_bigquery():
               WHEN id_estacion = 'Embalse' THEN (
                 CASE WHEN temp >= 817.98 AND temp <= 888.85 THEN temp - 0.04 ELSE NULL END
               )
+              WHEN id_estacion = 'Surata' THEN (
+                CASE
+                  WHEN temp < 0.20 OR temp > 2.80 THEN NULL
+                  WHEN prev_t IS NOT NULL AND next_t IS NOT NULL AND ABS(temp - prev_t) > 0.22 AND ABS(next_t - prev_t) < 0.10
+                  THEN (CASE WHEN prev_t >= 0.20 AND prev_t <= 2.80 THEN prev_t ELSE NULL END)
+                  ELSE temp
+                END
+              )
               ELSE temp
             END as temp,
-            hum
+            CASE
+              WHEN id_estacion = 'Surata' AND (hum < 0.1 OR hum > 90.0 OR (prev_t IS NOT NULL AND next_t IS NOT NULL AND ABS(IFNULL(temp, prev_t) - prev_t) > 0.22 AND ABS(next_t - prev_t) < 0.10)) THEN NULL
+              ELSE hum
+            END as hum
           FROM raw_base
           WHERE id_estacion NOT IN ('CRC_Bosconia_Caudal', 'ET_FIT401')
         ),
@@ -5242,10 +5269,16 @@ def consultar_estadisticas_multitemporales_bigquery():
             ts_unix,
             fecha,
             precip,
-            GREATEST(
-              precip_raw,
-              SUM(precip) OVER (PARTITION BY id_estacion ORDER BY ts_unix RANGE BETWEEN 3599 PRECEDING AND CURRENT ROW)
-            ) as precip_1h,
+            CASE
+              WHEN id_estacion = 'Surata' THEN precip
+              ELSE LEAST(
+                130.0,
+                GREATEST(
+                  precip,
+                  SUM(precip) OVER (PARTITION BY id_estacion ORDER BY ts_unix RANGE BETWEEN 3599 PRECEDING AND CURRENT ROW)
+                )
+              )
+            END as precip_1h,
             temp,
             hum
           FROM limpia
@@ -5421,15 +5454,15 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
             hm_x = pd.to_numeric(r_s.get('hum_max'), errors='coerce')
 
             q_d = np.nan
-            if pd.notna(ll_d) and ll_d > 50.0:
+            if pd.notna(ll_d) and 50.0 < float(ll_d) <= (90000.0 * n_lec):
                 q_d = float(ll_d) / n_lec
-            elif pd.notna(t_p) and 0.20 <= float(t_p) <= 4.50:
+            elif pd.notna(t_p) and 0.20 <= float(t_p) <= 2.80:
                 q_d = calcular_caudal_mira_majadas(float(t_p), aplicar_offset_ideam=True)[1]
 
             q_x_d = np.nan
-            if pd.notna(t_m) and 0.20 <= float(t_m) <= 4.50:
+            if pd.notna(t_m) and 0.20 <= float(t_m) <= 2.80:
                 q_x_d = calcular_caudal_mira_majadas(float(t_m), aplicar_offset_ideam=True)[1]
-            elif pd.notna(hm_x) and 0.50 <= float(hm_x) <= 60.0:
+            elif pd.notna(hm_x) and 0.50 <= float(hm_x) <= 85.0:
                 q_x_d = float(hm_x) * 1000.0
             elif pd.notna(q_d):
                 q_x_d = q_d
@@ -5439,12 +5472,12 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
             if pd.notna(q_x_d):
                 q_sur_max_list.append(float(q_x_d))
 
-            if pd.notna(t_p) and 0.20 <= float(t_p) <= 4.50:
+            if pd.notna(t_p) and 0.20 <= float(t_p) <= 2.80:
                 h_mira_list.append(max(0.05, float(t_p) - OFFSET_SENSOR_IDEAM_MAJADAS))
             elif pd.notna(q_d):
                 h_mira_list.append(calcular_nivel_desde_caudal_majadas(float(q_d)))
 
-            if pd.notna(t_m) and 0.20 <= float(t_m) <= 4.50:
+            if pd.notna(t_m) and 0.20 <= float(t_m) <= 2.80:
                 h_mira_max_list.append(max(0.05, float(t_m) - OFFSET_SENSOR_IDEAM_MAJADAS))
             elif pd.notna(q_x_d):
                 h_mira_max_list.append(calcular_nivel_desde_caudal_majadas(float(q_x_d)))
@@ -5505,7 +5538,7 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
 
             ll_tot = float(ll_s.sum())
             pk_24h = float(ll_s.max())
-            pk_1h = float(pk_1h_s.max())
+            pk_1h = min(float(pk_1h_s.max()), 130.0)
             d_lluv = int((ll_s > 0.1).sum())
             t_med = float(tp_s.mean()) if not tp_s.empty else None
             t_min = float(tn_s.min()) if not tn_s.empty else None
@@ -5583,6 +5616,22 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
         f"mira máx {h_sur_max:.2f} m), {cobertura_bosconia}."
     )
 
+    parrafo_ejecutivo_html = (
+        f"Durante <strong style='color:#003B5C;'>{etiqueta_periodo}</strong>, el monitoreo integrado de la red hidrometeorológica del <strong>amb (MIMAT-C26)</strong> evidenció un régimen climático de montaña húmeda "
+        f"con alta humedad relativa media del <strong style='color:#003B5C;'>{hum_glob_txt}</strong> y contraste térmico marcado entre el piso de páramo "
+        f"(<strong>Yerbabuena</strong> y <strong>Monsalve</strong> sobre los 3,340 msnm, media de <strong style='color:#003B5C;'>{t_paramo_txt}</strong>, promedio pluvial de <strong style='color:#003B5C;'>{lluv_paramo:,.1f} mm</strong>) "
+        f"y el bosque altoandino de Tona y divisoria con Río Frío (<strong>La Mariana</strong>, <strong>Vegas del Quemado</strong> y <strong>El Pajal</strong> entre 2,163 y 2,436 msnm, "
+        f"media de <strong style='color:#003B5C;'>{t_media_txt}</strong>, promedio pluvial de <strong style='color:#003B5C;'>{lluv_media:,.1f} mm</strong>); la estación con mayor precipitación acumulada fue "
+        f"<strong style='color:#003B5C;'>{top_acum['nombre']} ({top_acum['lluvia_tot']:,.1f} mm</strong> en {top_acum['dias_lluv']} días lluviosos) y la mayor intensidad horaria se presentó en "
+        f"<strong style='color:#003B5C;'>{top_pico1h['nombre']} ({top_pico1h['pico_1h']:.1f} mm/h)</strong>, sosteniendo de manera continua el flujo base de las cuencas. "
+        f"En respuesta hidrológica, el <strong>Embalse de Tona</strong> operó con una cota media calibrada de <strong style='color:#003B5C;'>{cota_emb_prom:.2f} msnm</strong> (rango {cota_emb_min:.2f} a {cota_emb_max:.2f} msnm) "
+        f"equivalente a un volumen útil medio de <strong style='color:#003B5C;'>{vol_util_hm3:.2f} hm³ ({pct_util:.1f}%)</strong> según batimetría OPS 071-2026, impulsado por un aporte medio de cuenca de "
+        f"<strong style='color:#003B5C;'>{q_in_med:,.0f} L/s</strong> (pico diario de {q_in_max:,.0f} L/s) frente a una extracción media por válvula CRC Bosconia de <strong style='color:#003B5C;'>{q_crc_med:,.0f} L/s</strong>, {estado_rebose_narr}. "
+        f"Por su parte, el <strong>Río Suratá en el Sector Majadas</strong> presentó un caudal medio de <strong style='color:#003B5C;'>{q_sur_med:,.0f} L/s ({q_sur_med/1000.0:.2f} m³/s</strong>, "
+        f"nivel medio en mira calibrada amb de <strong style='color:#003B5C;'>{h_sur_med:.2f} m</strong>), oscilando entre un mínimo diario de {q_sur_min:,.0f} L/s y un pico máximo de "
+        f"<strong style='color:#003B5C;'>{q_sur_max:,.0f} L/s ({q_sur_max/1000.0:.2f} m³/s</strong>; mira máx {h_sur_max:.2f} m), {cobertura_bosconia}."
+    )
+
     sintesis_estructurada = (
         f"📌 **Período analizado en BigQuery:** {etiqueta_periodo}\n\n"
         f"**1. Comportamiento Climático por Pisos Térmicos y Cuencas**\n"
@@ -5600,6 +5649,7 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
     return {
         "etiqueta_periodo": etiqueta_periodo,
         "parrafo_ejecutivo": parrafo_ejecutivo,
+        "parrafo_ejecutivo_html": parrafo_ejecutivo_html,
         "sintesis_estructurada": sintesis_estructurada,
         "df_resumen_estaciones": pd.DataFrame(filas_tabla)
     }
@@ -6115,18 +6165,27 @@ def render_eventos_significativos_estadisticas():
             )
             if "Párrafo" in fmt_res_sel:
                 texto_res_activo = res_obj["parrafo_ejecutivo"]
+                texto_res_html = res_obj.get("parrafo_ejecutivo_html", texto_res_activo)
                 st.markdown(f"""
-                <div style="background: rgba(0, 80, 115, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); border-left: 5px solid #00CC96; padding: 14px 18px; border-radius: 10px; margin: 6px 0 10px 0; color: #F1F5F9; font-size: 13.5px; line-height: 1.6; text-align: justify;">
-                    <div style="font-weight: 700; color: #64FFDA; margin-bottom: 6px;">📌 Síntesis Narrativa — {res_obj['etiqueta_periodo']}</div>
-                    {texto_res_activo}
+                <div style="background-color: #FFFFFF; border: 1.5px solid #93C5FD; border-left: 6px solid #005073; border-radius: 10px; margin: 8px 0 12px 0; box-shadow: 0 2px 8px rgba(0, 59, 92, 0.08); overflow: hidden;">
+                    <div style="background-color: #EBF4FA; padding: 10px 18px; border-bottom: 1px solid #BAE6FD; font-weight: 800; color: #003B5C; font-size: 15.5px;">
+                        📌 Síntesis Narrativa Oficial — {res_obj['etiqueta_periodo']}
+                    </div>
+                    <div style="padding: 16px 20px; color: #0F172A; font-size: 14.5px; line-height: 1.72; text-align: justify;">
+                        {texto_res_html}
+                    </div>
                 </div>
                 """, unsafe_allow_html=True)
             else:
                 texto_res_activo = res_obj["sintesis_estructurada"]
                 st.markdown(texto_res_activo)
 
-            st.caption("📋 Haz clic en el ícono de copiar (esquina superior derecha del recuadro) para pegar directamente en informes, correos o WhatsApp:")
-            st.code(texto_res_activo, language="text")
+            st.text_area(
+                "📋 Texto completo listo para copiar o editar (haz clic dentro del recuadro → Ctrl+A → Ctrl+C):",
+                value=texto_res_activo,
+                height=175,
+                key=f"txt_area_res_copiable_{sel_res_per[0]}_{sel_res_per[2]}_{'p' if 'Párrafo' in fmt_res_sel else 's'}"
+            )
 
             c_dl1, c_dl2 = st.columns(2)
             c_dl1.download_button(
@@ -9519,8 +9578,8 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
             )
             bloque_resumen_ia = (
                 f"#### 📝 Párrafo Resumen Ejecutivo de Caudales y Clima ({res_ia['etiqueta_periodo']})\n"
-                f"*Listo para copiar en informes técnicos, ICA 44 o WhatsApp (usa el ícono de copiar en el recuadro):*\n\n"
-                f"```text\n{res_ia['parrafo_ejecutivo']}\n```\n\n"
+                f"*Listo para copiar en informes técnicos, ICA 44 o WhatsApp:*\n\n"
+                f"> {res_ia['parrafo_ejecutivo']}\n\n"
                 f"{res_ia['sintesis_estructurada']}\n\n---\n\n"
             )
         except Exception as ex_res_ia:
