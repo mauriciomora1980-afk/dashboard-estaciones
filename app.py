@@ -4578,6 +4578,282 @@ def mostrar_seccion_edv():
 # ============================================================
 # 7.5 PANEL CONSOLIDADO DE ALERTA TEMPRANA & VIGILANCIA DE CUENCAS (SCADA / PMU)
 # ============================================================
+SUBSISTEMAS_SMS_PLANTAS = [
+    {
+        "id_planta": "PTAP_Floridablanca",
+        "titulo_expander": "🌿 Módulo 2 — Bitácora Exclusiva SMS: Subsistema PTAP Floridablanca (Cuenca Río Frío • Boletín 07:00 AM & Alertas Sorpresivas)",
+        "nombre_corto": "PTAP Floridablanca (Río Frío)",
+        "estaciones": ["Florida_Rio_Frio", "La_Mariana"],
+        "palabra_clave_alerta": "FLORIDA",
+        "tag_boletin": "BOLETIN_FLORIDA_07AM",
+        "responsables_txt": "Jefatura PTAP Floridablanca (+573****13) & Tomero Captación Florida (+573****07)",
+        "lat_captacion": 7.074592,
+        "lon_captacion": -73.067192,
+        "umbrales_cabecera": {"amarilla": 11.7, "naranja": 18.0, "roja": 35.0},
+    }
+]
+
+
+def _enmascarar_estado_twilio(raw_str: str) -> str:
+    """Enmascara teléfonos en cadenas Twilio (ej. +573167442313:queued) bajo Ley 1581."""
+    import re
+    if raw_str is None or (isinstance(raw_str, float) and np.isnan(raw_str)):
+        return "Registrado en BigQuery"
+    txt = str(raw_str).strip()
+    if not txt or txt.lower() in ("none", "nan", "null"):
+        return "Registrado en BigQuery"
+
+    def _mask_match(m):
+        num = m.group(0)
+        return f"{num[:4]}****{num[-2:]}" if len(num) >= 7 else "***"
+
+    txt_mask = re.sub(r"\+\d{7,15}", _mask_match, txt)
+    partes = []
+    for seg in txt_mask.split(";"):
+        seg = seg.strip()
+        if not seg:
+            continue
+        seg_low = seg.lower()
+        if any(ok in seg_low for ok in (":queued", ":sent", ":delivered", ":accepted")):
+            partes.append(f"✅ {seg}")
+        elif any(err in seg_low for err in ("error", "failed", "undelivered", "exception")):
+            partes.append(f"❌ {seg}")
+        else:
+            partes.append(seg)
+    return " | ".join(partes) if partes else txt_mask
+
+
+def _consultar_log_alertas_sms_completo(limite: int = 80) -> pd.DataFrame:
+    """Consulta log_alertas_sms de forma tolerante a variaciones de esquema en BigQuery."""
+    try:
+        q_sms = f"""
+        SELECT *
+        FROM `gen-lang-client-0342049346.amb_hidrologia.log_alertas_sms`
+        ORDER BY SAFE_CAST(timestamp AS TIMESTAMP) DESC
+        LIMIT {int(limite)}
+        """
+        rows = [dict(r) for r in client.query(q_sms).result()]
+        if not rows:
+            return pd.DataFrame()
+        return normalizar_dataframe_log_sms(pd.DataFrame(rows))
+    except Exception:
+        return pd.DataFrame()
+
+
+consultar_log_alertas_sms_completo = st.cache_data(ttl=120)(_consultar_log_alertas_sms_completo)
+
+
+def normalizar_dataframe_log_sms(df_raw: pd.DataFrame) -> pd.DataFrame:
+    """Estandariza columnas de fecha, lluvia, mensaje y estatus Twilio sobre log_alertas_sms."""
+    if df_raw is None or df_raw.empty:
+        return pd.DataFrame()
+    df = df_raw.copy()
+    ts_col = df["timestamp"] if "timestamp" in df.columns else df.get("fecha_envio")
+    if ts_col is not None:
+        ts_dt = pd.to_datetime(ts_col, errors="coerce", utc=True)
+        df["fecha_cot_dt"] = ts_dt.dt.tz_convert("America/Bogota")
+        df["Hora Colombia (COT)"] = df["fecha_cot_dt"].dt.strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        df["fecha_cot_dt"] = pd.NaT
+        df["Hora Colombia (COT)"] = "Sin fecha"
+
+    if "id_estacion" not in df.columns:
+        df["id_estacion"] = df["estacion"] if "estacion" in df.columns else ""
+    df["id_estacion"] = df["id_estacion"].fillna("").astype(str)
+
+    if "nivel_alerta" not in df.columns:
+        df["nivel_alerta"] = ""
+    df["nivel_alerta"] = df["nivel_alerta"].fillna("").astype(str)
+
+    if "lluvia_mm" in df.columns and "valor_registrado" in df.columns:
+        df["lluvia_mm"] = pd.to_numeric(df["lluvia_mm"], errors="coerce").fillna(
+            pd.to_numeric(df["valor_registrado"], errors="coerce")
+        ).fillna(0.0).round(1)
+    elif "lluvia_mm" in df.columns:
+        df["lluvia_mm"] = pd.to_numeric(df["lluvia_mm"], errors="coerce").fillna(0.0).round(1)
+    elif "valor_registrado" in df.columns:
+        df["lluvia_mm"] = pd.to_numeric(df["valor_registrado"], errors="coerce").fillna(0.0).round(1)
+    else:
+        df["lluvia_mm"] = 0.0
+
+    msg_serie = pd.Series([""] * len(df), index=df.index, dtype=object)
+    for col_m in ("mensaje_texto", "mensaje"):
+        if col_m in df.columns:
+            cand = df[col_m].fillna("").astype(str).str.strip()
+            msg_serie = msg_serie.where(msg_serie.str.len() > 0, cand)
+    df["Texto SMS Enviado"] = msg_serie.replace("", "(Sin texto guardado en este registro)")
+
+    if "estado_twilio" in df.columns:
+        df["Estatus Twilio (Enmascarado)"] = df["estado_twilio"].apply(_enmascarar_estado_twilio)
+    else:
+        df["Estatus Twilio (Enmascarado)"] = "Registrado en BigQuery"
+    return df
+
+
+def render_modulo_sms_planta(cfg: dict, df_logs_all: pd.DataFrame, ahora_dt: datetime, lluvia_cabecera_actual: float = 0.0):
+    """Renderiza la bitácora SMS específica y vista previa en vivo de una planta/subsistema."""
+    with st.expander(cfg["titulo_expander"], expanded=True):
+        st.caption(
+            f"📌 **Cobertura exclusiva {cfg['nombre_corto']}** • Destinatarios activos en Cloud Run: "
+            f"**{cfg['responsables_txt']}** • Protección de saldo: **1 segmento GSM-7 (≤ 155 chars)**"
+        )
+        est_set = {e.lower() for e in cfg.get("estaciones", [])}
+        kw = str(cfg.get("palabra_clave_alerta", "")).upper()
+        tag_bol = str(cfg.get("tag_boletin", ""))
+
+        if not df_logs_all.empty:
+            mask_planta = df_logs_all["id_estacion"].str.lower().isin(est_set)
+            if kw:
+                mask_planta = mask_planta | df_logs_all["nivel_alerta"].str.upper().str.contains(kw, na=False)
+            df_p = df_logs_all[mask_planta].copy()
+        else:
+            df_p = pd.DataFrame()
+
+        if not df_p.empty:
+            df_p["Categoría"] = np.where(
+                df_p["nivel_alerta"].str.upper().str.contains("BOLETIN", na=False),
+                "📋 Boletín 07:00 AM",
+                "🚨 Alerta Temprana"
+            )
+            df_bol = df_p[df_p["nivel_alerta"] == tag_bol] if tag_bol else df_p[df_p["Categoría"] == "📋 Boletín 07:00 AM"]
+            df_ale = df_p[df_p["Categoría"] == "🚨 Alerta Temprana"]
+
+            k1, k2, k3 = st.columns(3)
+            if not df_bol.empty:
+                ult_bol = df_bol.iloc[0]
+                hoy_str = ahora_dt.strftime("%Y-%m-%d")
+                es_hoy = str(ult_bol["Hora Colombia (COT)"]).startswith(hoy_str)
+                k1.metric(
+                    "📋 Último Boletín 07:00 AM",
+                    ult_bol["Hora Colombia (COT)"][:16],
+                    delta="✅ Enviado hoy" if es_hoy else "Último despacho registrado"
+                )
+            else:
+                k1.metric("📋 Último Boletín 07:00 AM", "Sin registros aún", delta="Programado 07:00 AM COT")
+
+            if not df_ale.empty:
+                ult_ale = df_ale.iloc[0]
+                k2.metric(
+                    "🚨 Última Alerta Sorpresiva",
+                    ult_ale["nivel_alerta"],
+                    delta=f"{ult_ale['Hora Colombia (COT)'][:16]} • {ult_ale['lluvia_mm']:.1f} mm/h",
+                    delta_color="inverse"
+                )
+            else:
+                k2.metric("🚨 Última Alerta Sorpresiva", "Sin alertas", delta="Cuenca estable en el historial")
+
+            n_err = int(df_p["Estatus Twilio (Enmascarado)"].str.contains("❌", na=False).sum())
+            n_ok = int(len(df_p) - n_err)
+            k3.metric(
+                "📡 Auditoría Twilio",
+                f"{n_ok} exitosos / {len(df_p)} total",
+                delta="Sin fallas de envío" if n_err == 0 else f"{n_err} con error",
+                delta_color="normal" if n_err == 0 else "inverse"
+            )
+
+            filtro_tipo = st.radio(
+                f"Filtrar envíos de {cfg['nombre_corto']}:",
+                ["Todos los envíos", "Solo Boletín 07:00 AM", "Solo Alertas Tempranas"],
+                horizontal=True,
+                key=f"filtro_sms_{cfg['id_planta']}"
+            )
+            df_show = df_p.copy()
+            if filtro_tipo == "Solo Boletín 07:00 AM":
+                df_show = df_show[df_show["Categoría"] == "📋 Boletín 07:00 AM"]
+            elif filtro_tipo == "Solo Alertas Tempranas":
+                df_show = df_show[df_show["Categoría"] == "🚨 Alerta Temprana"]
+
+            if df_show.empty:
+                st.info(f"Sin registros en `log_alertas_sms` para el filtro **{filtro_tipo}**.")
+            else:
+                cols_ver = [
+                    "Hora Colombia (COT)", "Categoría", "id_estacion",
+                    "nivel_alerta", "lluvia_mm", "Texto SMS Enviado", "Estatus Twilio (Enmascarado)"
+                ]
+                df_tbl = df_show[cols_ver].rename(columns={
+                    "id_estacion": "Estación / Nodo",
+                    "nivel_alerta": "Severidad / Evento",
+                    "lluvia_mm": "Lluvia (mm)"
+                })
+                st.dataframe(
+                    df_tbl,
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Lluvia (mm)": st.column_config.NumberColumn("Lluvia (mm)", format="%.1f"),
+                        "Texto SMS Enviado": st.column_config.TextColumn("Texto SMS Enviado", width="large"),
+                        "Estatus Twilio (Enmascarado)": st.column_config.TextColumn("Estatus Twilio (Enmascarado)", width="medium"),
+                    }
+                )
+        else:
+            st.info(
+                f"⏳ Aún no hay envíos registrados en `log_alertas_sms` para **{cfg['nombre_corto']}**. "
+                "En cuanto Cloud Scheduler dispare el boletín de las 07:00 AM o una alerta temprana, aquí aparecerán la hora, el texto enviado y el estatus de Twilio."
+            )
+
+        # Vista previa en vivo del formato real que despacha el Cloud Run de Florida (0 USD)
+        lluvia_hoy_fc = 0.0
+        prob_hoy_fc = 0
+        vent_pico_fc = "Seco/bajo"
+        t_txt_fc = "T:s/d"
+        try:
+            df_fc_fl = obtener_pronostico_open_meteo(cfg["lat_captacion"], cfg["lon_captacion"], past_days=1, forecast_days=2)
+            if not df_fc_fl.empty:
+                hoy_ymd = ahora_dt.strftime("%Y-%m-%d")
+                df_hoy_fl = df_fc_fl[df_fc_fl["time"].dt.strftime("%Y-%m-%d") == hoy_ymd]
+                if not df_hoy_fl.empty:
+                    lluvia_hoy_fc = round(float(df_hoy_fl["precipitation"].fillna(0.0).sum()), 1)
+                    prob_hoy_fc = int(df_hoy_fl["precipitation_probability"].fillna(0).max())
+                    tmin_fl = round(float(df_hoy_fl["temperature_2m"].min()))
+                    tmax_fl = round(float(df_hoy_fl["temperature_2m"].max()))
+                    t_txt_fc = f"{tmin_fl}-{tmax_fl}C"
+                    idx_pk = df_hoy_fl["precipitation"].fillna(0.0).idxmax()
+                    hr_pk = int(pd.Timestamp(df_hoy_fl.loc[idx_pk, "time"]).hour)
+                    pk_mm = float(df_hoy_fl.loc[idx_pk, "precipitation"] or 0.0)
+                    if pk_mm >= 0.3 or prob_hoy_fc >= 40:
+                        vent_pico_fc = f"{max(0, hr_pk - 1):02d}-{min(23, hr_pk + 2):02d}h"
+        except Exception:
+            pass
+
+        meses_corto_sms = {
+            1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
+            7: "Jul", 8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic"
+        }
+        fecha_fl_txt = f"{ahora_dt.day:02d}-{meses_corto_sms.get(ahora_dt.month, 'Mes')}"
+        nota_fl = "Alerta lluvia fuerte hoy" if lluvia_hoy_fc >= 15.0 else ("Atencion lluvias tarde" if (lluvia_hoy_fc >= 4.0 or prob_hoy_fc >= 60) else "Cuenca estable/ventana seca")
+        preview_bol_fl = (
+            f"AMB FLORIDA {fecha_fl_txt} 07:00\n"
+            f"Rio Frio 24h: {lluvia_cabecera_actual:.1f}mm\n"
+            f"Pron Florida: {lluvia_hoy_fc:.1f}mm ({prob_hoy_fc}%) {vent_pico_fc}\n"
+            f"{t_txt_fc} | {nota_fl}"
+        )
+        umbr_fl = cfg.get("umbrales_cabecera", {"amarilla": 11.7, "naranja": 18.0, "roja": 35.0})
+        val_al_fl = max(lluvia_cabecera_actual, umbr_fl["amarilla"])
+        sev_fl = "ROJA" if val_al_fl >= umbr_fl["roja"] else ("NARANJA" if val_al_fl >= umbr_fl["naranja"] else "AMARILLA")
+        acc_fl = "Proteger bocatoma y purgar" if sev_fl == "ROJA" else ("Vigilar rejillas y turbiedad" if sev_fl == "NARANJA" else "Monitoreo preventivo boca")
+        preview_ale_fl = (
+            f"ALERTA {sev_fl} FLORIDA {ahora_dt.strftime('%H:%M')}\n"
+            f"La Mariana: {val_al_fl:.1f}mm/h\n"
+            f"Arribo Bocatoma: 1.2-2.0h\n"
+            f"{acc_fl}"
+        )
+        cp_fl1, cp_fl2 = st.columns(2)
+        with cp_fl1:
+            st.text_area(
+                f"📋 Vista previa Boletín 07:00 AM Florida ({len(preview_bol_fl)} chars • 1 seg.):",
+                preview_bol_fl,
+                height=125,
+                key=f"prev_bol_{cfg['id_planta']}"
+            )
+        with cp_fl2:
+            st.text_area(
+                f"🚨 Vista previa Alerta Temprana Florida ({len(preview_ale_fl)} chars • 1 seg.):",
+                preview_ale_fl,
+                height=125,
+                key=f"prev_ale_{cfg['id_planta']}"
+            )
+
+
 def render_panel_alertas_tempranas_sat():
     """
     Vista consolidada de alta visibilidad tipo Video Wall SCADA y Sala de Crisis (PMU / Alcaldías).
@@ -5026,6 +5302,84 @@ def render_panel_alertas_tempranas_sat():
                 </div>
             </div>
             """, unsafe_allow_html=True)
+
+    # ------------------------------------------------------------
+    # 4. CENTRO DE NOTIFICACIONES SMS & AUDITORIA EN VIVO (GENERAL + POR PLANTA)
+    # ------------------------------------------------------------
+    st.markdown("---")
+    st.markdown("### 📲 4. Centro de Notificaciones SMS & Auditoría de Despachos en Vivo (Cloud Run + Twilio)")
+    df_logs_sms_all = consultar_log_alertas_sms_completo(limite=80)
+
+    # MÓDULO 1: GENERAL (Mismo comportamiento y vista original conservados íntegros)
+    with st.expander("📲 Módulo 1 — Centro General de Notificaciones SMS & Plantillas de Red (MIMAT-C26)", expanded=True):
+        st.markdown("""
+        <div style="background: rgba(0,80,115,0.05); padding: 12px 16px; border-radius: 8px; border-left: 4px solid #005073; font-size: 13px; line-height: 1.5; margin-bottom: 12px;">
+            <strong>📱 Política Activa de Mensajería SMS (Modo Optimización de Saldo Twilio — 1 Segmento GSM-7 ≤ 155 chars):</strong><br>
+            • <strong>1. Único Reporte Diario Programado (07:00 AM COT):</strong> Estado de cota del Embalse Tona, <strong>caudal real del Río Suratá en Majadas</strong>, lluvias 24h y clasificación dinámica de <code>Estado:</code> (<code>ALTO FLUJO Surata</code>, <code>ALERTA AMARILLA/NARANJA/ROJA</code> o <code>Normal</code>).<br>
+            • <strong>2. Exclusivamente Alertas Tempranas Hidrometeorológicas en Vivo:</strong> Solo se despachan SMS adicionales cuando ocurre una <strong>creciente/alto flujo en el Río Suratá (Majadas → Toma Bosconia)</strong> o cuando una <strong>lluvia intensa supera los umbrales de alerta en las cuencas altas</strong>.<br>
+            • <strong>🔒 Disparo 100% Automatizado por Cloud Scheduler (Sin Botones Manuales en UI):</strong> Los envíos están bloqueados desde la interfaz pública para evitar disparos accidentales por terceros y proteger el saldo prepago de Twilio.
+        </div>
+        """, unsafe_allow_html=True)
+        if not df_logs_sms_all.empty:
+            df_logs_gen = df_logs_sms_all.head(8).copy()
+            st.caption("📋 **Últimos despachos registrados en `log_alertas_sms` (BigQuery):**")
+            st.dataframe(df_logs_gen[['Hora Colombia (COT)', 'id_estacion', 'nivel_alerta', 'lluvia_mm']], use_container_width=True, hide_index=True)
+
+        c_sms1, c_sms2 = st.columns(2)
+        q_maj_prev_ls = float(q_sur_ls)
+        h_maj_prev_m = float(h_sur_m)
+        cota_emb_prev = float(cota_emb)
+        if q_maj_prev_ls >= 14000.0 or h_maj_prev_m >= 1.66:
+            estado_sms_prev = "ALERTA ROJA Creciente Surata"
+        elif q_maj_prev_ls >= 7500.0 or h_maj_prev_m >= 1.45:
+            estado_sms_prev = "ALERTA NARANJA Creciente Surata"
+        elif q_maj_prev_ls >= 5000.0 or h_maj_prev_m >= 1.28:
+            estado_sms_prev = "ALERTA AMARILLA Caudal Alto"
+        elif q_maj_prev_ls >= 3800.0 or h_maj_prev_m >= 1.18:
+            estado_sms_prev = "ALTO FLUJO Surata (2x Base)"
+        elif cota_emb_prev > 885.75:
+            estado_sms_prev = "Normal (Rebose Embalse)"
+        else:
+            estado_sms_prev = "Normal"
+        sel_sms_gen = globals().get("seleccion", "Surata")
+        meta_sms_gen = METADATA_ESTACIONES_AMB.get(sel_sms_gen, METADATA_ESTACIONES_AMB["Surata"])
+        with c_sms1:
+            st.markdown("##### 🚀 1. Formato Boletín Matutino 07:00 AM (1 Segmento GSM-7 ≤ 155 chars)")
+            sms_act_preview = (
+                f"REPORTE 7AM MIMAT-C26 ({ahora_dt.strftime('%d-%b 07:00')})\n"
+                f"Lluvias: Pajal:5.3mm, Monsalve:1.5mm\n"
+                f"Embalse Tona: {cota_emb_prev:.2f} msnm\n"
+                f"Rio Surata: {q_maj_prev_ls:,.0f} L/s ({q_maj_prev_ls/1000.0:.2f}m3/s H:{h_maj_prev_m:.2f}m)\n"
+                f"Estado: {estado_sms_prev}"
+            )
+            st.text_area(f"Texto SMS Matutino ({len(sms_act_preview)} chars • 1 segmento):", sms_act_preview, height=150, key="sms_gen_matutino_preview")
+        with c_sms2:
+            st.markdown(f"##### 🚨 2. Plantilla de Alerta Temprana (1 Segmento GSM-7) — {meta_sms_gen['nombre_completo']}")
+            if sel_sms_gen == "Surata":
+                sms_alerta_preview = (
+                    f"ALERTA AMARILLA RIO SURATA\n"
+                    f"Majadas: {q_maj_prev_ls:,.0f} L/s ({q_maj_prev_ls/1000.0:.2f}m3/s H:{h_maj_prev_m:.2f}m)\n"
+                    f"Caudal alto significativo\n"
+                    f"Hora: {ahora_dt.strftime('%H:%M')} COT"
+                )
+            else:
+                p_sim = 18.5
+                sms_alerta_preview = (
+                    f"ALERTA TEMPRANA NARANJA MIMAT\n"
+                    f"{sel_sms_gen.replace('_', ' ')}: {p_sim:.1f}mm/h\n"
+                    f"Transito hacia bocatoma/cuenca\n"
+                    f"Hora: {ahora_dt.strftime('%H:%M')} COT"
+                )
+            st.text_area(f"Formato SMS de Alerta ({len(sms_alerta_preview)} chars • 1 segmento):", sms_alerta_preview, height=150, key="sms_gen_alerta_preview")
+
+    # MÓDULO 2: SUBSISTEMAS POR PLANTA (Arquitectura extensible; inicia con PTAP Floridablanca)
+    for cfg_planta in SUBSISTEMAS_SMS_PLANTAS:
+        render_modulo_sms_planta(
+            cfg=cfg_planta,
+            df_logs_all=df_logs_sms_all,
+            ahora_dt=ahora_dt,
+            lluvia_cabecera_actual=float(info_mar.get("lluvia", 0.0) or 0.0)
+        )
 # 7.6 CONSULTAS Y VISTA DE EVENTOS SIGNIFICATIVOS & ESTADÍSTICAS
 # ============================================================
 @st.cache_data(ttl=120)
@@ -8516,78 +8870,6 @@ with tab_radar_72h:
                     </ul>
                 </div>
                 """, unsafe_allow_html=True)
-        # ------------------------------------------------------------
-        # SUBSECCIÓN: CENTRO DE NOTIFICACIONES SMS & ALERTAS EN VIVO (amb)
-        # ------------------------------------------------------------
-        st.markdown("---")
-        with st.expander("📲 Centro de Notificaciones SMS & Diagnóstico de Envío en Vivo (SAT-IA)", expanded=True):
-            st.markdown("""
-            <div style="background: rgba(0,80,115,0.05); padding: 12px 16px; border-radius: 8px; border-left: 4px solid #005073; font-size: 13px; line-height: 1.5; margin-bottom: 12px;">
-                <strong>📱 Política Activa de Mensajería SMS (Modo Optimización de Saldo Twilio — 1 Segmento GSM-7 ≤ 155 chars):</strong><br>
-                • <strong>1. Único Reporte Diario Programado (07:00 AM COT):</strong> Estado de cota del Embalse Tona, <strong>caudal real del Río Suratá en Majadas</strong>, lluvias 24h y clasificación dinámica de <code>Estado:</code> (<code>ALTO FLUJO Surata</code>, <code>ALERTA AMARILLA/NARANJA/ROJA</code> o <code>Normal</code>).<br>
-                • <strong>2. Exclusivamente Alertas Tempranas Hidrometeorológicas en Vivo:</strong> Solo se despachan SMS adicionales cuando ocurre una <strong>creciente/alto flujo en el Río Suratá (Majadas → Toma Bosconia)</strong> o cuando una <strong>lluvia intensa supera los umbrales de alerta en las cuencas altas</strong>.<br>
-                • <strong>🔒 Disparo 100% Automatizado por Cloud Scheduler (Sin Botones Manuales en UI):</strong> Los envíos están bloqueados desde la interfaz pública para evitar disparos accidentales por terceros y proteger el saldo prepago de Twilio.
-            </div>
-            """, unsafe_allow_html=True)
-            try:
-                q_ult_sms = """
-                SELECT SAFE_CAST(timestamp AS TIMESTAMP) as fecha_utc, id_estacion, nivel_alerta, lluvia_mm
-                FROM `gen-lang-client-0342049346.amb_hidrologia.log_alertas_sms`
-                ORDER BY SAFE_CAST(timestamp AS TIMESTAMP) DESC
-                LIMIT 8
-                """
-                df_logs_sms = pd.DataFrame([dict(r) for r in client.query(q_ult_sms).result()])
-                if not df_logs_sms.empty:
-                    df_logs_sms['Hora Colombia (COT)'] = pd.to_datetime(df_logs_sms['fecha_utc']).dt.tz_convert('America/Bogota').dt.strftime('%Y-%m-%d %H:%M:%S')
-                    st.caption("📋 **Últimos despachos registrados en `log_alertas_sms` (BigQuery):**")
-                    st.dataframe(df_logs_sms[['Hora Colombia (COT)', 'id_estacion', 'nivel_alerta', 'lluvia_mm']], use_container_width=True, hide_index=True)
-            except Exception:
-                pass
-            c_sms1, c_sms2 = st.columns(2)
-            info_maj_sms = sincronizar_fews_ideam_surata_bigquery()
-            q_maj_prev_ls = float(info_maj_sms.get('caudal_ls', 3260.0))
-            h_maj_prev_m = float(info_maj_sms.get('nivel_m', 1.12))
-            cota_emb_prev = get_cota_embalse_actual_segura()
-            if q_maj_prev_ls >= 14000.0 or h_maj_prev_m >= 1.66:
-                estado_sms_prev = "ALERTA ROJA Creciente Surata"
-            elif q_maj_prev_ls >= 7500.0 or h_maj_prev_m >= 1.45:
-                estado_sms_prev = "ALERTA NARANJA Creciente Surata"
-            elif q_maj_prev_ls >= 5000.0 or h_maj_prev_m >= 1.28:
-                estado_sms_prev = "ALERTA AMARILLA Caudal Alto"
-            elif q_maj_prev_ls >= 3800.0 or h_maj_prev_m >= 1.18:
-                estado_sms_prev = "ALTO FLUJO Surata (2x Base)"
-            elif cota_emb_prev > 885.75:
-                estado_sms_prev = "Normal (Rebose Embalse)"
-            else:
-                estado_sms_prev = "Normal"
-            with c_sms1:
-                st.markdown("##### 🚀 1. Formato Boletín Matutino 07:00 AM (1 Segmento GSM-7 ≤ 155 chars)")
-                sms_act_preview = (
-                    f"REPORTE 7AM MIMAT-C26 ({datetime.now(colombia_tz).strftime('%d-%b 07:00')})\n"
-                    f"Lluvias: Pajal:5.3mm, Monsalve:1.5mm\n"
-                    f"Embalse Tona: {cota_emb_prev:.2f} msnm\n"
-                    f"Rio Surata: {q_maj_prev_ls:,.0f} L/s ({q_maj_prev_ls/1000.0:.2f}m3/s H:{h_maj_prev_m:.2f}m)\n"
-                    f"Estado: {estado_sms_prev}"
-                )
-                st.text_area(f"Texto SMS Matutino ({len(sms_act_preview)} chars • 1 segmento):", sms_act_preview, height=150)
-            with c_sms2:
-                st.markdown(f"##### 🚨 2. Plantilla de Alerta Temprana (1 Segmento GSM-7) — {meta_sel['nombre_completo']}")
-                if seleccion == "Surata":
-                    sms_alerta_preview = (
-                        f"ALERTA AMARILLA RIO SURATA\n"
-                        f"Majadas: {q_maj_prev_ls:,.0f} L/s ({q_maj_prev_ls/1000.0:.2f}m3/s H:{h_maj_prev_m:.2f}m)\n"
-                        f"Caudal alto significativo\n"
-                        f"Hora: {datetime.now(colombia_tz).strftime('%H:%M')} COT"
-                    )
-                else:
-                    p_sim = max(p_max_fc, 18.5)
-                    sms_alerta_preview = (
-                        f"ALERTA TEMPRANA NARANJA MIMAT\n"
-                        f"{seleccion.replace('_', ' ')}: {p_sim:.1f}mm/h\n"
-                        f"Transito hacia bocatoma/cuenca\n"
-                        f"Hora: {datetime.now(colombia_tz).strftime('%H:%M')} COT"
-                    )
-                st.text_area(f"Formato SMS de Alerta ({len(sms_alerta_preview)} chars • 1 segmento):", sms_alerta_preview, height=150)
 
     # ------------------------------------------------------------
     # SECCIÓN NUEVA: RESUMEN CONSOLIDADO DE PREDICCIONES MULTITEMPORALES OPEN-METEO
