@@ -449,8 +449,12 @@ AREAS_REF = np.array([0.00, 8.50, 14.20, 18.60, 24.50, 30.80, 37.20, 44.60, 46.2
 NIVEL_MINIMO_TECNICO = 841.00
 NIVEL_REBOSE_EMBALSE = 885.75
 OFFSET_RADAR_EMBALSE = 0.04 # Desfase certificado por Ing. Angarita (-4 cm a la mira OTT del Embalse)
-VOLUMEN_UTIL_MAX_HM3 = 12.11
 VOLUMEN_MUERTO_HM3 = 1.40
+VOLUMEN_MIN_TECNICO_HM3 = 1.980  # Volumen acumulado a la cota mínima técnica (841.00 msnm)
+# Capacidad útil oficial = volumen total a cota de rebose (885.75 msnm) - volumen mínimo técnico (1.980 hm³)
+VOLUMEN_UTIL_MAX_HM3 = round(
+    float(np.interp(NIVEL_REBOSE_EMBALSE, COTAS_REF, VOLUMENES_REF)) - VOLUMEN_MIN_TECNICO_HM3, 3
+)
 # Calibración Oficial Rebosadero Morning Glory (Plano As-Built CONALVÍAS / INAR & Aforos 2017)
 COTAS_MG_REF = np.array([0.00, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.16, 0.18, 0.19, 0.20, 0.22, 1.00, 2.02, 2.75, 3.40, 4.05, 4.70, 4.75, 4.85, 4.95, 5.20, 5.50, 5.80])
 CAUDAL_MG_REF = np.array([0.00, 0.78, 1.82, 2.86, 3.90, 4.94, 5.98, 7.02, 8.06, 9.10, 10.14, 11.18, 12.23, 13.27, 15.37, 17.47, 18.52, 19.58, 21.69, 114.60, 347.90, 556.80, 827.20, 1041.70, 1284.00, 1305.70, 1347.90, 1374.60, 1407.70, 1425.10, 1452.00]) # m³/s
@@ -793,7 +797,7 @@ def calcular_balance_dinamico(df_hist):
     q_neto_m3_s = - (delta_v_m3 / delta_s) # Positivo si vacía, negativo si llena
     q_neto_ls = q_neto_m3_s * 1000.0
     vaciado_diario_m3 = q_neto_m3_s * 86400.0
-    vol_util_m3 = max(0.0, (interpolar_volumen(c_fin) - 1.980) * 1_000_000.0)
+    vol_util_m3 = max(0.0, (interpolar_volumen(c_fin) - VOLUMEN_MIN_TECNICO_HM3) * 1_000_000.0)
     vol_rebose_m3 = interpolar_volumen(NIVEL_REBOSE_EMBALSE) * 1_000_000.0
     vol_faltante_rebose_m3 = max(0.0, vol_rebose_m3 - v_fin_m3)
     # Clasificación Dinámica: Vaciado vs Llenado vs Equilibrio (Sensibilidad Plena a Crecientes)
@@ -840,7 +844,7 @@ def calcular_hidraulica_embalse(cota_calibrada: float, q_ptap_ls: float = 0.0):
     area_ha = interpolar_area(cota_val)
     area_m2 = area_ha * 10_000.0
     m3_por_cm = area_m2 * 0.01
-    vol_min_tecnico_m3 = 1.980 * 1_000_000.0
+    vol_min_tecnico_m3 = VOLUMEN_MIN_TECNICO_HM3 * 1_000_000.0
     vol_util_m3 = max(0.0, vol_total_m3 - vol_min_tecnico_m3)
     vol_util_hm3 = vol_util_m3 / 1_000_000.0
     porcentaje_util = min(100.0, (vol_util_hm3 / VOLUMEN_UTIL_MAX_HM3) * 100.0)
@@ -4008,7 +4012,7 @@ def enriquecer_datos_embalse(df):
         return pd.DataFrame()
     df_e['cota_embalse_msnm'] = pd.to_numeric(df_e['cota_calibrada_limpia'], errors='coerce').round(3)
     df_e['volumen_total_hm3'] = df_e['cota_embalse_msnm'].apply(lambda c: round(interpolar_volumen(c), 4) if pd.notna(c) else None)
-    df_e['volumen_util_hm3'] = df_e['volumen_total_hm3'].apply(lambda v: round(max(0.0, v - 1.980), 4) if pd.notna(v) else None)
+    df_e['volumen_util_hm3'] = df_e['volumen_total_hm3'].apply(lambda v: round(max(0.0, v - VOLUMEN_MIN_TECNICO_HM3), 4) if pd.notna(v) else None)
     c_ini = df_e['cota_embalse_msnm'].iloc[0]
     df_e['descenso_acumulado_cm'] = ((c_ini - df_e['cota_embalse_msnm']) * 100.0).round(2)
     df_e['caudal_rebose_ls'] = df_e['cota_embalse_msnm'].apply(lambda c: round(calcular_caudal_morning_glory(c)[1], 1) if pd.notna(c) else 0.0)
@@ -7760,7 +7764,7 @@ with tab_situacion:
 
                 if bal["modo_balance"] == "VACIADO":
                     if cota_actual >= NIVEL_REBOSE_EMBALSE:
-                        txt_variacion_bal = f"<li><strong>Variación Neta de Almacenamiento (ΔV/Δt):</strong> El embalse se encuentra en <strong>RÉGIMEN DE REBOSE ACTIVO Y PLENA CAPACIDAD ÚTIL (100% - 13.38 hm³)</strong>. La tasa registrada ({bal['q_neto_ls']:.0f} L/s, {bal['delta_cota_cm']:+.1f} cm en {bal['horas']:.1f}h) refleja la dinámica superficial sobre la cresta del vertedero. Al estar sobre cota de rebose (885.75 msnm), no hay consumo de reserva útil; autonomía proyectada: <strong>Excedente Continuo</strong>.</li>"
+                        txt_variacion_bal = f"<li><strong>Variación Neta de Almacenamiento (ΔV/Δt):</strong> El embalse se encuentra en <strong>RÉGIMEN DE REBOSE ACTIVO Y PLENA CAPACIDAD ÚTIL (100% - {VOLUMEN_UTIL_MAX_HM3:.2f} hm³)</strong>. La tasa registrada ({bal['q_neto_ls']:.0f} L/s, {bal['delta_cota_cm']:+.1f} cm en {bal['horas']:.1f}h) refleja la dinámica superficial sobre la cresta del vertedero. Al estar sobre cota de rebose (885.75 msnm), no hay consumo de reserva útil; autonomía proyectada: <strong>Excedente Continuo</strong>.</li>"
                     else:
                         txt_variacion_bal = f"<li><strong>Variación Neta de Almacenamiento (ΔV/Δt):</strong> El vaso del embalse cede volumen útil a una tasa de <strong>{bal['q_neto_ls']:.0f} L/s</strong> ({bal['delta_cota_cm']:+.1f} cm en {bal['horas']:.1f}h), garantizando una autonomía dinámica proyectada de <strong>{bal['dias_autonomia']:.0f} días</strong> a este régimen hasta el nivel mínimo técnico.</li>"
                 elif bal["modo_balance"] == "LLENADO":
