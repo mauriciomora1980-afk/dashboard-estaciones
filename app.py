@@ -1050,16 +1050,56 @@ def sincronizar_fews_ideam_surata_bigquery():
     socrata_rezagado = (dt_soc_ult is None) or ((ahora_utc - dt_soc_ult).total_seconds() > 3900)
     if socrata_rezagado:
         urls_fews_candidatas = [
+            "https://fews.ideam.gov.co/visorfews/data/series/jsonH/0023197700.json",
             "https://fews.ideam.gov.co/colombia/jsonH/0023197700Hobs.json",
             "https://fews.ideam.gov.co/colombia/jsonH/0023197050Hobs.json"
         ]
         for url_fews in urls_fews_candidatas:
             try:
-                r_f = requests.get(url_fews, timeout=3.5, verify=False)
-                if r_f.status_code == 200 and len(r_f.text) > 50 and "obs" in r_f.text:
+                r_f = requests.get(url_fews, timeout=4.0, verify=False)
+                if r_f.status_code != 200 or len(r_f.text) < 30:
+                    continue
+                try:
                     data_f = r_f.json()
+                except Exception:
+                    continue
+                puntos_fews = []
+                if isinstance(data_f, dict) and ("Hobs" in data_f or "Hsen" in data_f):
+                    # Formato nuevo del visor FEWS:
+                    # {"Hobs": {"data": [...]}, "Hsen": {"data": [...]}, "Pobs": {...}}
+                    # Cada registro válido es {"Fecha": "YYYY/MM/DD HH:MM", "Hsen": valor_m}.
+                    por_ts_fews = {}
+                    for clave_serie in ("Hobs", "Hsen"):
+                        bloque = data_f.get(clave_serie) or {}
+                        if not isinstance(bloque, dict):
+                            continue
+                        for item in (bloque.get("data") or []):
+                            if not isinstance(item, dict):
+                                continue
+                            raw_val = item.get(clave_serie)
+                            if raw_val is None:
+                                raw_val = item.get("valor")
+                            raw_t = item.get("Fecha") or item.get("fecha")
+                            if raw_val is None or not raw_t:
+                                continue
+                            try:
+                                val_h = float(raw_val)
+                                if val_h > 15.0:
+                                    val_h = val_h / 100.0
+                                if not (0.10 <= val_h <= 4.50):
+                                    continue
+                                dt_n = datetime.strptime(str(raw_t).strip(), "%Y/%m/%d %H:%M")
+                                dt_f_utc = colombia_tz.localize(dt_n).astimezone(utc_tz)
+                                k_ts = dt_f_utc.strftime('%Y-%m-%d %H:%M:%S')
+                                # Si Hobs y Hsen coinciden en el minuto, conservar el mayor (seguridad de creciente)
+                                if k_ts not in por_ts_fews or val_h > por_ts_fews[k_ts][1]:
+                                    por_ts_fews[k_ts] = (dt_f_utc, round(val_h, 3), "0230")
+                            except Exception:
+                                continue
+                    puntos_fews = list(por_ts_fews.values())
+                elif isinstance(data_f, dict):
+                    # Formato antiguo (obs.data) como respaldo
                     serie_obs = data_f.get("obs", {}).get("data", [])
-                    puntos_fews = []
                     for item in serie_obs:
                         if not isinstance(item, list) or len(item) < 2 or item[1] is None:
                             continue
@@ -1083,23 +1123,23 @@ def sincronizar_fews_ideam_surata_bigquery():
                                 puntos_fews.append((dt_f_utc, round(val_h, 3), "0230"))
                         except Exception:
                             continue
-                    if puntos_fews:
-                        puntos_fews.sort(key=lambda x: x[0])
-                        dt_f_ult, h_f_ult, _ = puntos_fews[-1]
-                        if dt_soc_ult is None or dt_f_ult > dt_soc_ult:
-                            # Fusionar serie de FEWS sin perder picos previos de Socrata
-                            mapa_comb = {x[0].strftime('%Y-%m-%d %H:%M:%S'): x for x in serie_ideam_vivo}
-                            for pf in puntos_fews[-48:]:
-                                k_f = pf[0].strftime('%Y-%m-%d %H:%M:%S')
-                                if k_f not in mapa_comb:
-                                    mapa_comb[k_f] = pf
-                            serie_ideam_vivo = sorted(mapa_comb.values(), key=lambda x: x[0])
-                            h_actual_m = h_f_ult
-                            recientes_f = [x for x in serie_ideam_vivo if (dt_f_ult - x[0]).total_seconds() <= 3900]
-                            h_max_reciente_m = max(x[1] for x in recientes_f) if recientes_f else h_f_ult
-                            sensor_actual_cod = "0230"
-                            origen_dato = "FEWS_IDEAM_OTT_VIVO"
-                        break
+                if puntos_fews:
+                    puntos_fews.sort(key=lambda x: x[0])
+                    dt_f_ult, h_f_ult, _ = puntos_fews[-1]
+                    if dt_soc_ult is None or dt_f_ult > dt_soc_ult:
+                        # Fusionar serie de FEWS sin perder picos previos de Socrata
+                        mapa_comb = {x[0].strftime('%Y-%m-%d %H:%M:%S'): x for x in serie_ideam_vivo}
+                        for pf in puntos_fews[-48:]:
+                            k_f = pf[0].strftime('%Y-%m-%d %H:%M:%S')
+                            if k_f not in mapa_comb:
+                                mapa_comb[k_f] = pf
+                        serie_ideam_vivo = sorted(mapa_comb.values(), key=lambda x: x[0])
+                        h_actual_m = h_f_ult
+                        recientes_f = [x for x in serie_ideam_vivo if (dt_f_ult - x[0]).total_seconds() <= 3900]
+                        h_max_reciente_m = max(x[1] for x in recientes_f) if recientes_f else h_f_ult
+                        sensor_actual_cod = "0230"
+                        origen_dato = "FEWS_IDEAM_OTT_VIVO"
+                    break
             except Exception:
                 pass
     # 2. Verificar timestamps recientes de 'Surata' en BigQuery para insertar sin duplicar los 3 canales compilados
