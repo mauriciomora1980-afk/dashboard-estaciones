@@ -10,6 +10,7 @@ import pandas as pd
 import numpy as np
 import json
 import os
+import re
 import time
 import base64
 import requests
@@ -1252,7 +1253,7 @@ def get_historical_data_range(estacion, fecha_inicio, fecha_fin):
         AND SAFE_CAST(timestamp AS TIMESTAMP) >= TIMESTAMP('{f_inicio_str}')
         AND SAFE_CAST(timestamp AS TIMESTAMP) <= TIMESTAMP('{f_fin_str}')
         ORDER BY SAFE_CAST(timestamp AS TIMESTAMP) DESC
-        LIMIT 50000
+        LIMIT 250000
         """
         query_job = client.query(query)
         rows = [dict(row) for row in query_job.result()]
@@ -1319,12 +1320,30 @@ def get_caudal_crc_bosconia_actual():
     return None, None
 
 @st.cache_data(ttl=120)
-def get_historico_crc_bosconia(horas=24):
+def get_historico_crc_bosconia(horas=24, fecha_inicio=None, fecha_fin=None):
     """
-    Consulta en tiempo real la ultima lectura telemetrica del caudalimetro ET_FIT401
-    en la ventana de analisis, para graficar la extraccion continua (sea pasiva o activa).
+    Consulta la telemetria del caudalimetro ET_FIT401 (CRC Bosconia).
+    Si se reciben fecha_inicio y fecha_fin, consulta exactamente ese rango
+    (convertido a UTC) en lugar de la ventana relativa de `horas` hacia atras.
     """
     try:
+        if fecha_inicio is not None and fecha_fin is not None:
+            def _crc_utc_str(valor_fecha):
+                dt_v = pd.to_datetime(valor_fecha)
+                if dt_v.tzinfo is None:
+                    dt_v = dt_v.tz_localize('America/Bogota')
+                else:
+                    dt_v = dt_v.tz_convert('America/Bogota')
+                return dt_v.tz_convert('UTC').strftime('%Y-%m-%d %H:%M:%S')
+            filtro_crc = (
+                f"AND SAFE_CAST(timestamp AS TIMESTAMP) >= TIMESTAMP('{_crc_utc_str(fecha_inicio)}')\n"
+                f"          AND SAFE_CAST(timestamp AS TIMESTAMP) <= TIMESTAMP('{_crc_utc_str(fecha_fin)}')"
+            )
+        else:
+            filtro_crc = (
+                "AND SAFE_CAST(timestamp AS TIMESTAMP) >= "
+                f"TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {int(horas)} HOUR)"
+            )
         query = f"""
         SELECT 
             SAFE_CAST(timestamp AS TIMESTAMP) as ts,
@@ -1332,7 +1351,7 @@ def get_historico_crc_bosconia(horas=24):
         FROM `gen-lang-client-0342049346.amb_hidrologia.telemetria_estaciones`
         WHERE id_estacion IN ('CRC_Bosconia_Caudal', 'Embalse_Caudal')
           AND precipitacion IS NOT NULL
-          AND SAFE_CAST(timestamp AS TIMESTAMP) >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {horas} HOUR)
+          {filtro_crc}
         ORDER BY ts ASC
         """
         job = client.query(query)
@@ -3996,9 +4015,9 @@ def enriquecer_datos_embalse(df):
     t_ini = df_e['timestamp'].iloc[0]
     t_fin = df_e['timestamp'].iloc[-1]
     df_e['delta_segundos_acum'] = (df_e['timestamp'] - t_ini).dt.total_seconds()
-    # Cruzar con la telemetría real en vivo del caudalímetro ET_FIT401 (CRC_Bosconia_Caudal)
-    horas_ventana = max(24, int(((t_fin - t_ini).total_seconds() / 3600.0) + 4))
-    df_crc_real = get_historico_crc_bosconia(horas=horas_ventana)
+    # Cruzar con la telemetría real del caudalímetro ET_FIT401 (CRC_Bosconia_Caudal)
+    # usando el rango exacto del DataFrame (fecha_inicio..fecha_fin) en vez de una ventana relativa
+    df_crc_real = get_historico_crc_bosconia(fecha_inicio=t_ini, fecha_fin=t_fin)
     q_fallback, _ = get_caudal_crc_bosconia_actual()
     q_base_crc = float(q_fallback) if q_fallback is not None else 25.0
     if not df_crc_real.empty and 'ts' in df_crc_real.columns and 'caudal_crc' in df_crc_real.columns:
@@ -5714,8 +5733,8 @@ def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
 
 def generar_resumen_ejecutivo_caudales_clima_bigquery(
     df_stats_base: pd.DataFrame,
-    modo_periodo: str = "ANUAL_2026",
-    anio_filtro: int = 2026,
+    modo_periodo: str = None,
+    anio_filtro: int = None,
     mes_filtro: int = None
 ) -> dict:
     """
@@ -5723,6 +5742,10 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
     + Síntesis técnica estructurada + Tabla consolidada de las 7 estaciones físicas)
     a partir de la matriz diaria compilada de BigQuery.
     """
+    if anio_filtro is None:
+        anio_filtro = datetime.now(colombia_tz).year
+    if not modo_periodo:
+        modo_periodo = f"ANUAL_{anio_filtro}"
     meses_es_map = {
         1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
         5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
@@ -6075,7 +6098,7 @@ def render_eventos_significativos_estadisticas():
             "Ventana temporal de an\u00E1lisis forense:",
             [7, 15, 30, 60, 90, 180, 365],
             index=4,
-            format_func=lambda x: "Hist\u00F3rico Completo 2026" if x >= 365 else f"\u00DAltimos {x} d\u00EDas",
+            format_func=lambda x: "Hist\u00F3rico Completo (365 d\u00EDas)" if x >= 365 else f"\u00DAltimos {x} d\u00EDas",
             key="ev_periodo_dias"
         )
         cat_ev_sel = col_f_cat.selectbox(
@@ -6523,11 +6546,20 @@ def render_eventos_significativos_estadisticas():
                 .drop_duplicates()
                 .sort_values(['anio_n', 'mes_n'], ascending=[False, False])
             )
+            anios_disp_res = sorted(
+                {int(a) for a in df_dates_res['anio_n'].dropna().unique()},
+                reverse=True
+            )
+            if not anios_disp_res:
+                anios_disp_res = [datetime.now(colombia_tz).year]
             opciones_res_per = [
-                ("ANUAL_2026", 2026, None, "🏆 Consolidado Anual 2026 (Todas las Estaciones)"),
-                ("ULTIMOS_30D", 2026, None, "📅 Últimos 30 Días"),
-                ("ULTIMOS_7D", 2026, None, "📆 Últimos 7 Días")
+                (f"ANUAL_{a}", a, None, f"🏆 Consolidado Anual {a} (Todas las Estaciones)")
+                for a in anios_disp_res
             ]
+            opciones_res_per.extend([
+                ("ULTIMOS_30D", anios_disp_res[-1], None, "📅 Últimos 30 Días"),
+                ("ULTIMOS_7D", anios_disp_res[-1], None, "📆 Últimos 7 Días")
+            ])
             for _, rm_p in meses_disp.iterrows():
                 an_i = int(rm_p['anio_n'])
                 ms_i = int(rm_p['mes_n'])
@@ -6642,7 +6674,7 @@ def render_eventos_significativos_estadisticas():
         )
         granularidad = c_st2.selectbox(
             "Granularidad Temporal:",
-            ["\U0001F5D3\uFE0F Mensual", "\U0001F4C6 Semanal", "\U0001F4C5 Diario", "\U0001F3C6 Progresivo Anual (2026)"],
+            ["\U0001F5D3\uFE0F Mensual", "\U0001F4C6 Semanal", "\U0001F4C5 Diario", "\U0001F3C6 Progresivo Anual"],
             index=0,
             key="stat_sel_granularidad"
         )
@@ -7544,7 +7576,7 @@ def render_eventos_significativos_estadisticas():
 # ============================================================
 tab_situacion, tab_embalse_2026, tab_radar_72h, tab_series, tab_ia, tab_resumen_alertas, tab_eventos, tab_matematica = st.tabs([
     "📊 Situación Actual",
-    "🌊 Gestión Embalse & Sequía 2026",
+    "🌊 Gestión Embalse & Sequía",
     "🛰️ Radar Satelital & Pronósticos",
     "📈 Series de Tiempo & Descargas",
     "🤖 Asistente IA MIMAT-C",
@@ -7672,7 +7704,7 @@ with tab_situacion:
                 col_sal3.metric("🌀 Rebose Morning Glory", "0 L/s", delta="Bajo vertedero", help="Cota inferior al labio del vertedero (885.75 msnm).")
 
             # Módulo de Histórico de Caudal Extraído por CRC Bosconia
-            df_crc_hist = get_historico_crc_bosconia(horas)
+            df_crc_hist = get_historico_crc_bosconia(fecha_inicio=fecha_inicio, fecha_fin=fecha_fin)
             with st.expander(f"📈 Ver Histórico de Extracción Válvula CRC Bosconia ({horas}h)", expanded=False):
                 if not df_crc_hist.empty and len(df_crc_hist) > 1:
                     fig_crc = go.Figure()
@@ -9863,8 +9895,11 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
     """
     p_low = pregunta.lower()
     ahora_q = datetime.now(colombia_tz)
+    anio_actual_ia = ahora_q.year
+    anios_mencionados_ia = [int(a) for a in re.findall(r'\b(20\d{2})\b', pregunta)]
+    anio_pregunta_ia = anios_mencionados_ia[0] if anios_mencionados_ia else anio_actual_ia
 
-    # Detectar si solicita párrafo o resumen ejecutivo multitemporal (2026 / anual / mensual / ICA)
+    # Detectar si solicita párrafo o resumen ejecutivo multitemporal (anual dinámico / mensual / ICA)
     meses_nombre_num = {
         "enero": 1, "febrero": 2, "marzo": 3, "abril": 4,
         "mayo": 5, "junio": 6, "julio": 7, "agosto": 8,
@@ -9872,9 +9907,9 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
     }
     mes_detectado = next((m_num for m_nom, m_num in meses_nombre_num.items() if m_nom in p_low), None)
     pide_resumen_ejecutivo = any(k in p_low for k in [
-        "2026", "anual", "año", "ano", "parrafo", "párrafo", "resumen",
+        str(anio_actual_ia), "2026", "anual", "año", "ano", "parrafo", "párrafo", "resumen",
         "comportamiento", "ica", "consolidado", "informe"
-    ]) or (mes_detectado is not None)
+    ]) or (mes_detectado is not None) or bool(anios_mencionados_ia)
 
     bloque_resumen_ia = ""
     if pide_resumen_ejecutivo:
@@ -9887,11 +9922,11 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
             elif "30 d" in p_low or "último mes" in p_low or "ultimo mes" in p_low:
                 modo_p = "ULTIMOS_30D"
             else:
-                modo_p = "ANUAL_2026"
+                modo_p = f"ANUAL_{anio_pregunta_ia}"
             res_ia = generar_resumen_ejecutivo_caudales_clima_bigquery(
                 df_st_ia,
                 modo_periodo=modo_p,
-                anio_filtro=2026,
+                anio_filtro=anio_pregunta_ia,
                 mes_filtro=mes_detectado
             )
             bloque_resumen_ia = (
@@ -10002,13 +10037,14 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
         return f"⚠️ Error al consultar BigQuery: {ex_q}"
 with tab_ia:
     st.subheader("🤖 Asistente Inteligente MIMAT-C26")
-    st.caption("Consultas hidrológicas, batimétricas, resúmenes ejecutivos 2026 y meteorológicas en lenguaje natural conectadas en vivo a Google BigQuery.")
+    anio_actual_ia_ui = datetime.now(colombia_tz).year
+    st.caption(f"Consultas hidrológicas, batimétricas, resúmenes ejecutivos {anio_actual_ia_ui} y meteorológicas en lenguaje natural conectadas en vivo a Google BigQuery.")
     ia_online, detalle_ia = verificar_salud_agente_ia()
     st.success(f"✅ Agente IA MIMAT-C conectado y operativo ({detalle_ia})")
     c_q1, c_q2, c_q3 = st.columns(3)
     btn_res_prompt = None
-    if c_q1.button("📝 Párrafo Resumen Caudales y Clima 2026", use_container_width=True, key="ia_btn_res_2026"):
-        btn_res_prompt = "Haz un párrafo resumen del comportamiento de los caudales y clima del 2026 en nuestras estaciones"
+    if c_q1.button(f"📝 Párrafo Resumen Caudales y Clima {anio_actual_ia_ui}", use_container_width=True, key=f"ia_btn_res_{anio_actual_ia_ui}"):
+        btn_res_prompt = f"Haz un párrafo resumen del comportamiento de los caudales y clima del {anio_actual_ia_ui} en nuestras estaciones"
     if c_q2.button("📊 Resumen Ejecutivo Últimos 30 Días", use_container_width=True, key="ia_btn_res_30d"):
         btn_res_prompt = "Dame el párrafo resumen del comportamiento de caudales y clima de los últimos 30 días en nuestras estaciones"
     if c_q3.button("🌊 Balance en Vivo Embalse y Suratá", use_container_width=True, key="ia_btn_bal_vivo"):
@@ -10016,7 +10052,7 @@ with tab_ia:
     if "messages" not in st.session_state: st.session_state.messages = []
     for m in st.session_state.messages:
         with st.chat_message(m["role"]): st.markdown(m["content"])
-    p_user = st.chat_input("Escribe tu pregunta sobre el resumen 2026, embalse, Río Suratá en Majadas, lluvias o cualquier estación...")
+    p_user = st.chat_input(f"Escribe tu pregunta sobre el resumen {anio_actual_ia_ui}, embalse, Río Suratá en Majadas, lluvias o cualquier estación...")
     prompt_activo = btn_res_prompt or p_user
     if prompt_activo:
         st.session_state.messages.append({"role": "user", "content": prompt_activo})
@@ -10026,8 +10062,8 @@ with tab_ia:
                 ans = None
                 p_act_low = prompt_activo.lower()
                 es_consulta_resumen_local = (btn_res_prompt is not None) or any(
-                    k in p_act_low for k in ["2026", "anual", "año", "ano", "parrafo", "párrafo", "resumen", "comportamiento", "ica", "consolidado"]
-                )
+                    k in p_act_low for k in [str(anio_actual_ia_ui), "anual", "año", "ano", "parrafo", "párrafo", "resumen", "comportamiento", "ica", "consolidado"]
+                ) or bool(re.search(r'\b20\d{2}\b', p_act_low))
                 if not es_consulta_resumen_local:
                     try:
                         r_ia = requests.post(AGENTE_API_URL, json={"prompt": prompt_activo}, timeout=18)
