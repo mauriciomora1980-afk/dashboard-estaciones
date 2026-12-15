@@ -1649,7 +1649,7 @@ def obtener_historico_open_meteo_rango(lat: float, lon: float, fecha_ini_str: st
         df_om = pd.concat(bloques, ignore_index=True)
         t_parsed = pd.to_datetime(df_om['time'], errors='coerce')
         if t_parsed.dt.tz is None:
-            t_col = t_parsed.dt.tz_localize(colombia_tz, ambiguous='NaT', nonexistent='shift_forward')
+            t_col = t_parsed.dt.tz_localize(colombia_tz)
         else:
             t_col = t_parsed.dt.tz_convert(colombia_tz)
         df_om['hora_col'] = t_col.dt.floor('h')
@@ -1661,9 +1661,9 @@ def obtener_historico_open_meteo_rango(lat: float, lon: float, fecha_ini_str: st
 
     if df_om.empty:
         # Respaldo altimétrico local si no hay conectividad con Open-Meteo
-        ini_dt = colombia_tz.localize(datetime.combine(f_ini_d, datetime.min.time()))
-        fin_dt = colombia_tz.localize(datetime.combine(f_fin_d, datetime.max.time().replace(minute=0, second=0, microsecond=0)))
-        horas_rango = pd.date_range(start=ini_dt, end=fin_dt, freq='1h')
+        ini_dt = pd.Timestamp(datetime.combine(f_ini_d, datetime.min.time())).tz_localize(colombia_tz)
+        fin_dt = pd.Timestamp(datetime.combine(f_fin_d, datetime.max.time().replace(minute=0, second=0, microsecond=0))).tz_localize(colombia_tz)
+        horas_rango = pd.date_range(start=ini_dt, end=fin_dt, freq=pd.Timedelta(hours=1))
         t_base = 23.5 - ((float(alt_msnm) - 885.75) * 0.0062)
         h_dia = np.array([h.hour for h in horas_rango], dtype=float)
         onda = -3.2 * np.cos(2.0 * np.pi * (h_dia - 5.0) / 24.0)
@@ -1716,15 +1716,18 @@ def aplicar_resiliencia_historica_open_meteo(df: pd.DataFrame, nombre_estacion: 
     lat = float(meta.get("lat", 7.122739))
     lon = float(meta.get("lon", -73.007019))
     alt_msnm = float(meta.get("altitud_msnm", 2436.0))
-    ahora_col = datetime.now(colombia_tz)
+    ahora_col = pd.Timestamp(datetime.now(colombia_tz))
 
     def _a_dt_col(val, fin_dia=False):
         if val is None:
             return None
         if isinstance(val, datetime):
-            dt_c = val if val.tzinfo else colombia_tz.localize(val)
-            return dt_c.astimezone(colombia_tz)
-        return colombia_tz.localize(datetime.combine(val, datetime.max.time() if fin_dia else datetime.min.time()))
+            ts_c = pd.Timestamp(val)
+        else:
+            ts_c = pd.Timestamp(datetime.combine(val, datetime.max.time() if fin_dia else datetime.min.time()))
+        if ts_c.tzinfo is None:
+            return ts_c.tz_localize(colombia_tz)
+        return ts_c.tz_convert(colombia_tz)
 
     f_ini_dt = _a_dt_col(f_ini, fin_dia=False)
     f_fin_dt = _a_dt_col(f_fin, fin_dia=True)
@@ -1763,7 +1766,7 @@ def aplicar_resiliencia_historica_open_meteo(df: pd.DataFrame, nombre_estacion: 
     df_work = df.copy()
     ts_s = pd.to_datetime(df_work['timestamp'], errors='coerce')
     if ts_s.dt.tz is None:
-        df_work['timestamp'] = ts_s.dt.tz_localize(colombia_tz, ambiguous='NaT', nonexistent='shift_forward')
+        df_work['timestamp'] = ts_s.dt.tz_localize(colombia_tz)
     else:
         df_work['timestamp'] = ts_s.dt.tz_convert(colombia_tz)
     df_work = df_work.dropna(subset=['timestamp']).sort_values('timestamp').reset_index(drop=True)
@@ -1779,28 +1782,31 @@ def aplicar_resiliencia_historica_open_meteo(df: pd.DataFrame, nombre_estacion: 
     h_w = df_work['humedad']
     p_w = df_work['presion']
     v_w = df_work['velocidad_viento']
+    d_w = df_work['direccion_viento']
 
     mask_ceros = (t_w.fillna(0.0) == 0.0) & (h_w.fillna(0.0) == 0.0) & (p_w.fillna(0.0) == 0.0)
     mask_inval = t_w.isna() | h_w.isna() | (h_w <= 1.0) | (t_w <= 0.0)
 
-    # Detección de Hold SCADA prolongado (>= 6 tramas consecutivas idénticas en T, H y V)
+    # Detección de Hold SCADA prolongado (>= 18 tramas ~ 3 horas idénticas en T, H, V y Dir)
     cambio = (
         (t_w.round(3) != t_w.shift(1).round(3))
         | (h_w.round(2) != h_w.shift(1).round(2))
         | (v_w.round(2) != v_w.shift(1).round(2))
+        | (d_w.round(1) != d_w.shift(1).round(1))
     )
     grupo_id = cambio.cumsum()
     tam_grupo = grupo_id.groupby(grupo_id).transform('size')
-    mask_hold = (tam_grupo >= 6) & t_w.notna()
+    mask_hold = (tam_grupo >= 18) & t_w.notna()
 
     df_work['_reemplazar'] = mask_ceros | mask_inval | mask_hold
     df_work['origen_dato_resiliencia'] = np.where(df_work['_reemplazar'], 'PENDIENTE_RESILIENCIA', 'OK_SENSOR_FISICO')
 
-    # Detectar horas completamente ausentes dentro del rango solicitado
-    ini_rango_h = (f_ini_dt.floor('h') if f_ini_dt is not None else df_work['hora_col'].min())
-    fin_rango_h = (min(f_fin_dt, ahora_col).floor('h') if f_fin_dt is not None else df_work['hora_col'].max())
+    # Detectar horas completamente ausentes dentro del rango solicitado (con tolerancia en bordes de ventana móvil)
+    ini_rango_h = ((f_ini_dt + pd.Timedelta(minutes=20)).floor('h') if f_ini_dt is not None else df_work['hora_col'].min())
+    fin_ref = min(f_fin_dt, ahora_col - pd.Timedelta(minutes=35)) if f_fin_dt is not None else (ahora_col - pd.Timedelta(minutes=35))
+    fin_rango_h = fin_ref.floor('h') if f_fin_dt is not None else df_work['hora_col'].max()
     if pd.notna(ini_rango_h) and pd.notna(fin_rango_h) and ini_rango_h <= fin_rango_h:
-        horas_esperadas = pd.date_range(start=ini_rango_h, end=fin_rango_h, freq='1h')
+        horas_esperadas = pd.date_range(start=ini_rango_h, end=fin_rango_h, freq=pd.Timedelta(hours=1))
         horas_presentes = set(df_work['hora_col'].unique())
         horas_faltantes = [h for h in horas_esperadas if h not in horas_presentes]
         if horas_faltantes:
@@ -4645,7 +4651,7 @@ def consolidar_tabla_historica_meteorologica(df, escala="Diario"):
     df_c = df.copy()
     ts_c = pd.to_datetime(df_c['timestamp'], errors='coerce')
     if ts_c.dt.tz is None:
-        ts_c = ts_c.dt.tz_localize(colombia_tz, ambiguous='NaT', nonexistent='shift_forward')
+        ts_c = ts_c.dt.tz_localize(colombia_tz)
     else:
         ts_c = ts_c.dt.tz_convert(colombia_tz)
     df_c['ts_col'] = ts_c
@@ -5091,6 +5097,9 @@ def generar_resumen_estadistico(df, nombre_estacion=""):
         resumen.append(f"   • Medición directa sensor físico amb:   {n_fisicos} ({(n_fisicos / tot_val) * 100.0:.1f}%)")
         resumen.append(f"   • Reemplazo resiliencia Open-Meteo:     {n_resil} ({(n_resil / tot_val) * 100.0:.1f}%) — Aplicado mientras la estación se recupera")
         resumen.append("   • Nota: Cada registro reemplazado queda identificado como RESILIENCIA_OPEN_METEO en las tablas y archivos Excel/CSV.")
+        resumen.append("")
+    elif n_ceros_excluidos == 0 and n_fisicos > 0:
+        resumen.append(f"✅ CONTINUIDAD DEL SENSOR FÍSICO: No es necesario rellenar con Resiliencia Open-Meteo; la estación generó los datos completos del período ({n_fisicos} registros — 100.0% Sensor Físico).")
         resumen.append("")
     if n_ceros_excluidos > 0:
         resumen.append(f"🛡️ CONTROL DE CALIDAD SCADA: Se convirtieron a NULL y excluyeron del promedio {n_ceros_excluidos} registros en cero (0,0,0) por reinicio/caída de enlace.")
@@ -6371,6 +6380,8 @@ def completar_matriz_diaria_meteo_con_open_meteo(df_stats_base: pd.DataFrame) ->
                     mapa_exist[row_e['fecha_dt'].date()] = row_e.to_dict()
 
         dias_req = []
+        ahora_hoy_col = datetime.now(colombia_tz)
+        umbral_hoy = min(12, max(1, int(max(1, ahora_hoy_col.hour) * 2)))
         for f_d in fechas_cal:
             r_ex = mapa_exist.get(f_d)
             if r_ex is None:
@@ -6378,7 +6389,8 @@ def completar_matriz_diaria_meteo_con_open_meteo(df_stats_base: pd.DataFrame) ->
             else:
                 vivas = int(pd.to_numeric(r_ex.get('lecturas_vivas_dia', 0), errors='coerce') or 0)
                 t_pr = pd.to_numeric(r_ex.get('temp_prom'), errors='coerce')
-                if vivas < 12 or pd.isna(t_pr):
+                req_min = umbral_hoy if f_d == hoy_d else 12
+                if vivas < req_min or pd.isna(t_pr):
                     dias_req.append(f_d)
 
         mapa_om_dia = {}
@@ -7498,6 +7510,14 @@ def render_eventos_significativos_estadisticas():
         if df_est.empty:
             st.info(f"No hay registros disponibles para la estaci\u00F3n {est_stat}.")
             return
+        if es_cuenca and activar_resil_estad:
+            dias_om_tot = int(pd.to_numeric(df_est.get('dias_resiliencia_om', 0), errors='coerce').fillna(0).sum())
+            dias_tot_est = len(df_est)
+            if dias_om_tot == 0:
+                st.success(f"✅ **Datos físicos completos desde la estación ({dias_tot_est} días — 100% Sensor Físico):** No fue necesario rellenar con Open-Meteo porque la estación generó los datos completos del período.")
+            else:
+                dias_fis_est = max(0, dias_tot_est - dias_om_tot)
+                st.info(f"🛰️ **Trazabilidad de Resiliencia Open-Meteo:** `{dias_fis_est}` días de **Sensor Físico** + `{dias_om_tot}` días completados con **Resiliencia Open-Meteo** durante tramos fuera de línea (`{dias_tot_est}` días totales).")
 
         # Preprocesamiento inteligente por tipologia fisica de estacion
         if es_surata:
@@ -10834,6 +10854,7 @@ with tab_series:
                 cal_desc = df_p.get('Calidad_Dato', pd.Series(dtype=str)).astype(str)
                 n_fis_d = int((cal_desc.isin(['OK_SENSOR_FISICO', 'OK_VALIDO'])).sum())
                 n_res_d = int(cal_desc.str.startswith('RESILIENCIA_').sum())
+                n_null_d = int((cal_desc == 'NULL_CAIDA_SCADA').sum())
                 tot_d_ref = max(1, len(df_p))
                 if n_res_d > 0:
                     st.markdown(f"""
@@ -10844,6 +10865,8 @@ with tab_series:
                         Cada fila indica su origen en <code>Calidad_Dato</code> y en <code>Origen_Dato</code>.
                     </div>
                     """, unsafe_allow_html=True)
+                elif n_fis_d > 0 and n_null_d == 0:
+                    st.success(f"✅ **Datos Físicos Completos desde la Estación ({n_fis_d} registros — 100.0% Sensor Físico):** No es necesario rellenar con Open-Meteo porque la estación generó los datos completos del período seleccionado.")
                 dm1, dm2, dm3 = st.columns(3)
                 dm1.metric("🌧️ Lluvia Total Período (Sumatoria)", f"{lluvia_tot_desc:.2f} mm")
                 if not v_ms_desc.empty:
