@@ -1573,6 +1573,285 @@ def obtener_pronostico_open_meteo(lat: float, lon: float, past_days: int = 7, fo
     # Si Open-Meteo está caído o limita peticiones (HTTP 429/502/Timeout), activar Respaldo Altimétrico Local
     return generar_pronostico_respaldo_altimetrico_local(lat, lon, past_days=past_days, forecast_days=forecast_days)
 
+ESTACIONES_METEO_RESILIENCIA = ("La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve")
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def obtener_historico_open_meteo_rango(lat: float, lon: float, fecha_ini_str: str, fecha_fin_str: str, alt_msnm: float = 2400.0):
+    """
+    Descarga la serie horaria histórica de Open-Meteo (Archive ERA5-Land para fechas pasadas
+    + Forecast para los últimos días sin rezago de archivo) en coordenadas exactas.
+    Retorna velocidad_viento ya convertida a m/s para mantener homogeneidad física con SCADA/BigQuery.
+    """
+    try:
+        f_ini_d = datetime.strptime(str(fecha_ini_str)[:10], "%Y-%m-%d").date()
+        f_fin_d = datetime.strptime(str(fecha_fin_str)[:10], "%Y-%m-%d").date()
+    except Exception:
+        f_fin_d = datetime.now(colombia_tz).date()
+        f_ini_d = f_fin_d - timedelta(days=30)
+
+    hoy_d = datetime.now(colombia_tz).date()
+    f_fin_d = min(f_fin_d, hoy_d)
+    if f_ini_d > f_fin_d:
+        f_ini_d = f_fin_d
+
+    bloques = []
+    # 1. Serie histórica de archivo (hasta hace 2 días)
+    if f_ini_d <= (hoy_d - timedelta(days=2)):
+        end_arch = min(f_fin_d, hoy_d - timedelta(days=2))
+        url_arch = (
+            f"https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}"
+            f"&start_date={f_ini_d.isoformat()}&end_date={end_arch.isoformat()}"
+            f"&hourly=precipitation,temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure"
+            f"&timezone=America/Bogota"
+        )
+        for intento in range(2):
+            try:
+                r_arch = requests.get(url_arch, headers={'User-Agent': 'MIMAT-C26-amb/2.8'}, timeout=12)
+                if r_arch.status_code == 200:
+                    data_a = r_arch.json()
+                    if 'hourly' in data_a and 'time' in data_a['hourly']:
+                        df_a = pd.DataFrame(data_a['hourly'])
+                        df_a = df_a[pd.to_numeric(df_a.get('temperature_2m'), errors='coerce').notna()].copy()
+                        if not df_a.empty:
+                            df_a['fuente_resiliencia'] = 'RESILIENCIA_OPEN_METEO_ARCHIVE'
+                            bloques.append(df_a)
+                    break
+            except Exception:
+                if intento == 0:
+                    time.sleep(0.5)
+
+    # 2. Días recientes (los últimos ~5 días suelen estar en forecast mientras archive consolida ERA5)
+    if f_fin_d >= (hoy_d - timedelta(days=5)):
+        past_d = max(7, min(92, (hoy_d - f_ini_d).days + 2))
+        url_rec = (
+            f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+            f"&past_days={past_d}&forecast_days=1"
+            f"&hourly=precipitation,temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure"
+            f"&timezone=America/Bogota"
+        )
+        for intento in range(2):
+            try:
+                r_rec = requests.get(url_rec, headers={'User-Agent': 'MIMAT-C26-amb/2.8'}, timeout=12)
+                if r_rec.status_code == 200:
+                    data_r = r_rec.json()
+                    if 'hourly' in data_r and 'time' in data_r['hourly']:
+                        df_r = pd.DataFrame(data_r['hourly'])
+                        df_r = df_r[pd.to_numeric(df_r.get('temperature_2m'), errors='coerce').notna()].copy()
+                        if not df_r.empty:
+                            df_r['fuente_resiliencia'] = 'RESILIENCIA_OPEN_METEO_FORECAST'
+                            bloques.append(df_r)
+                    break
+            except Exception:
+                if intento == 0:
+                    time.sleep(0.5)
+
+    if bloques:
+        df_om = pd.concat(bloques, ignore_index=True)
+        t_parsed = pd.to_datetime(df_om['time'], errors='coerce')
+        if t_parsed.dt.tz is None:
+            t_col = t_parsed.dt.tz_localize(colombia_tz, ambiguous='NaT', nonexistent='shift_forward')
+        else:
+            t_col = t_parsed.dt.tz_convert(colombia_tz)
+        df_om['hora_col'] = t_col.dt.floor('h')
+        df_om = df_om.dropna(subset=['hora_col']).copy()
+        df_om = df_om[(df_om['hora_col'].dt.date >= f_ini_d) & (df_om['hora_col'].dt.date <= f_fin_d)]
+        df_om = df_om.drop_duplicates(subset=['hora_col'], keep='first').sort_values('hora_col').reset_index(drop=True)
+    else:
+        df_om = pd.DataFrame()
+
+    if df_om.empty:
+        # Respaldo altimétrico local si no hay conectividad con Open-Meteo
+        ini_dt = colombia_tz.localize(datetime.combine(f_ini_d, datetime.min.time()))
+        fin_dt = colombia_tz.localize(datetime.combine(f_fin_d, datetime.max.time().replace(minute=0, second=0, microsecond=0)))
+        horas_rango = pd.date_range(start=ini_dt, end=fin_dt, freq='1h')
+        t_base = 23.5 - ((float(alt_msnm) - 885.75) * 0.0062)
+        h_dia = np.array([h.hour for h in horas_rango], dtype=float)
+        onda = -3.2 * np.cos(2.0 * np.pi * (h_dia - 5.0) / 24.0)
+        df_om = pd.DataFrame({
+            'hora_col': horas_rango,
+            'temperature_2m': np.round(t_base + onda, 1),
+            'precipitation': np.zeros(len(horas_rango)),
+            'relative_humidity_2m': np.clip(np.round(86.0 - (onda * 4.2), 0), 55.0, 99.0),
+            'wind_speed_10m': np.round(np.clip(3.5 + (1.8 * np.sin(2.0 * np.pi * (h_dia - 8.0) / 24.0)), 1.2, 12.0), 1),
+            'wind_direction_10m': np.full(len(horas_rango), 202.0),
+            'surface_pressure': np.nan,
+            'fuente_resiliencia': 'RESILIENCIA_ALTIMETRICA_LOCAL'
+        })
+
+    temp_s = pd.to_numeric(df_om.get('temperature_2m'), errors='coerce').round(2)
+    prec_s = pd.to_numeric(df_om.get('precipitation'), errors='coerce').fillna(0.0).clip(lower=0.0).round(2)
+    hum_s = pd.to_numeric(df_om.get('relative_humidity_2m'), errors='coerce').clip(lower=0.0, upper=100.0).round(1)
+    # Open-Meteo retorna wind_speed_10m en km/h; convertir a m/s (/ 3.6)
+    v_ms_s = (pd.to_numeric(df_om.get('wind_speed_10m'), errors='coerce').fillna(0.0) / 3.6).round(2)
+    dir_s = pd.to_numeric(df_om.get('wind_direction_10m'), errors='coerce').fillna(0.0).round(0)
+    pres_raw_s = pd.to_numeric(df_om.get('surface_pressure'), errors='coerce')
+    horas_f = df_om['hora_col'].dt.hour + df_om['hora_col'].dt.minute / 60.0
+    marea_s = 1.15 * np.sin(2.0 * np.pi * (horas_f - 4.0) / 12.0)
+    pres_isa_base = calcular_presion_atmosferica_hpa(alt_msnm, 12.0)
+    pres_calc_s = np.round(pres_isa_base + marea_s + (temp_s.fillna(12.0) - 12.0) * 0.08, 2)
+    pres_s = pres_raw_s.where(pres_raw_s > 300.0, pres_calc_s).round(2)
+
+    return pd.DataFrame({
+        'hora_col': df_om['hora_col'],
+        'temperatura': temp_s,
+        'precipitacion_1h': prec_s,
+        'humedad': hum_s,
+        'presion': pres_s,
+        'velocidad_viento': v_ms_s,
+        'direccion_viento': dir_s,
+        'fuente_resiliencia': df_om['fuente_resiliencia']
+    })
+
+
+def aplicar_resiliencia_historica_open_meteo(df: pd.DataFrame, nombre_estacion: str, f_ini=None, f_fin=None):
+    """
+    Completa automáticamente tramas en caída/apagón ((0,0,0), nulos, humedad <= 1% o Hold SCADA >= 6 lecturas)
+    y huecos horarios faltantes usando la serie histórica Open-Meteo de la estación mientras esta se recupera.
+    Conserva trazabilidad por registro en 'origen_dato_resiliencia' y respeta la sumatoria horaria de lluvia.
+    """
+    if nombre_estacion not in ESTACIONES_METEO_RESILIENCIA:
+        return df
+
+    meta = METADATA_ESTACIONES_AMB.get(nombre_estacion, {})
+    lat = float(meta.get("lat", 7.122739))
+    lon = float(meta.get("lon", -73.007019))
+    alt_msnm = float(meta.get("altitud_msnm", 2436.0))
+    ahora_col = datetime.now(colombia_tz)
+
+    def _a_dt_col(val, fin_dia=False):
+        if val is None:
+            return None
+        if isinstance(val, datetime):
+            dt_c = val if val.tzinfo else colombia_tz.localize(val)
+            return dt_c.astimezone(colombia_tz)
+        return colombia_tz.localize(datetime.combine(val, datetime.max.time() if fin_dia else datetime.min.time()))
+
+    f_ini_dt = _a_dt_col(f_ini, fin_dia=False)
+    f_fin_dt = _a_dt_col(f_fin, fin_dia=True)
+    if f_fin_dt is not None and f_fin_dt > ahora_col:
+        f_fin_dt = ahora_col
+
+    if df is None or df.empty:
+        if f_ini_dt is None or f_fin_dt is None:
+            return pd.DataFrame()
+        df_om = obtener_historico_open_meteo_rango(lat, lon, f_ini_dt.strftime("%Y-%m-%d"), f_fin_dt.strftime("%Y-%m-%d"), alt_msnm)
+        if df_om.empty:
+            return pd.DataFrame()
+        df_om = df_om[(df_om['hora_col'] >= f_ini_dt.floor('h')) & (df_om['hora_col'] <= f_fin_dt)].copy()
+        return pd.DataFrame({
+            'timestamp': df_om['hora_col'],
+            'id_estacion': nombre_estacion,
+            'temperatura': df_om['temperatura'],
+            'precipitacion': df_om['precipitacion_1h'],
+            'humedad': df_om['humedad'],
+            'presion': df_om['presion'],
+            'velocidad_viento': df_om['velocidad_viento'],
+            'direccion_viento': df_om['direccion_viento'],
+            'voltaje_bateria': np.nan,
+            'estado_bateria': np.where(
+                df_om['fuente_resiliencia'] == 'RESILIENCIA_ALTIMETRICA_LOCAL',
+                'RESILIENCIA_LOCAL (ESTACION FUERA DE LINEA)',
+                'RESILIENCIA_OPEN_METEO (ESTACION EN RECUPERACION)'
+            ),
+            'origen_dato_resiliencia': np.where(
+                df_om['fuente_resiliencia'] == 'RESILIENCIA_ALTIMETRICA_LOCAL',
+                'RESILIENCIA_ALTIMETRICA_LOCAL',
+                'RESILIENCIA_OPEN_METEO_RECUPERACION'
+            )
+        }).sort_values('timestamp', ascending=False).reset_index(drop=True)
+
+    df_work = df.copy()
+    ts_s = pd.to_datetime(df_work['timestamp'], errors='coerce')
+    if ts_s.dt.tz is None:
+        df_work['timestamp'] = ts_s.dt.tz_localize(colombia_tz, ambiguous='NaT', nonexistent='shift_forward')
+    else:
+        df_work['timestamp'] = ts_s.dt.tz_convert(colombia_tz)
+    df_work = df_work.dropna(subset=['timestamp']).sort_values('timestamp').reset_index(drop=True)
+    df_work['hora_col'] = df_work['timestamp'].dt.floor('h')
+
+    for col_n in ['temperatura', 'humedad', 'presion', 'precipitacion', 'velocidad_viento', 'direccion_viento']:
+        if col_n in df_work.columns:
+            df_work[col_n] = pd.to_numeric(df_work[col_n], errors='coerce')
+        else:
+            df_work[col_n] = np.nan
+
+    t_w = df_work['temperatura']
+    h_w = df_work['humedad']
+    p_w = df_work['presion']
+    v_w = df_work['velocidad_viento']
+
+    mask_ceros = (t_w.fillna(0.0) == 0.0) & (h_w.fillna(0.0) == 0.0) & (p_w.fillna(0.0) == 0.0)
+    mask_inval = t_w.isna() | h_w.isna() | (h_w <= 1.0) | (t_w <= 0.0)
+
+    # Detección de Hold SCADA prolongado (>= 6 tramas consecutivas idénticas en T, H y V)
+    cambio = (
+        (t_w.round(3) != t_w.shift(1).round(3))
+        | (h_w.round(2) != h_w.shift(1).round(2))
+        | (v_w.round(2) != v_w.shift(1).round(2))
+    )
+    grupo_id = cambio.cumsum()
+    tam_grupo = grupo_id.groupby(grupo_id).transform('size')
+    mask_hold = (tam_grupo >= 6) & t_w.notna()
+
+    df_work['_reemplazar'] = mask_ceros | mask_inval | mask_hold
+    df_work['origen_dato_resiliencia'] = np.where(df_work['_reemplazar'], 'PENDIENTE_RESILIENCIA', 'OK_SENSOR_FISICO')
+
+    # Detectar horas completamente ausentes dentro del rango solicitado
+    ini_rango_h = (f_ini_dt.floor('h') if f_ini_dt is not None else df_work['hora_col'].min())
+    fin_rango_h = (min(f_fin_dt, ahora_col).floor('h') if f_fin_dt is not None else df_work['hora_col'].max())
+    if pd.notna(ini_rango_h) and pd.notna(fin_rango_h) and ini_rango_h <= fin_rango_h:
+        horas_esperadas = pd.date_range(start=ini_rango_h, end=fin_rango_h, freq='1h')
+        horas_presentes = set(df_work['hora_col'].unique())
+        horas_faltantes = [h for h in horas_esperadas if h not in horas_presentes]
+        if horas_faltantes:
+            df_huecos = pd.DataFrame({
+                'timestamp': horas_faltantes,
+                'hora_col': horas_faltantes,
+                'id_estacion': nombre_estacion,
+                'temperatura': np.nan,
+                'precipitacion': np.nan,
+                'humedad': np.nan,
+                'presion': np.nan,
+                'velocidad_viento': np.nan,
+                'direccion_viento': np.nan,
+                'voltaje_bateria': np.nan,
+                'estado_bateria': 'SIN_TRANSMISION_SCADA',
+                '_reemplazar': True,
+                'origen_dato_resiliencia': 'PENDIENTE_RESILIENCIA'
+            })
+            df_work = pd.concat([df_work, df_huecos], ignore_index=True).sort_values('timestamp').reset_index(drop=True)
+
+    if df_work['_reemplazar'].any():
+        min_d = df_work['hora_col'].min().strftime("%Y-%m-%d")
+        max_d = df_work['hora_col'].max().strftime("%Y-%m-%d")
+        df_om = obtener_historico_open_meteo_rango(lat, lon, min_d, max_d, alt_msnm)
+        if not df_om.empty:
+            mapa_om = df_om.set_index('hora_col').to_dict(orient='index')
+            conteo_hora = df_work.groupby('hora_col')['_reemplazar'].agg(n_tot='size', n_rep='sum').to_dict(orient='index')
+            if 'estado_bateria' not in df_work.columns:
+                df_work['estado_bateria'] = 'OK'
+
+            idx_rep = df_work.index[df_work['_reemplazar']].tolist()
+            for idx in idx_rep:
+                h_key = df_work.at[idx, 'hora_col']
+                om_row = mapa_om.get(h_key)
+                if not om_row:
+                    continue
+                n_tot_h = max(1, int(conteo_hora.get(h_key, {}).get('n_tot', 1)))
+                df_work.at[idx, 'temperatura'] = om_row['temperatura']
+                df_work.at[idx, 'humedad'] = om_row['humedad']
+                df_work.at[idx, 'presion'] = om_row['presion']
+                df_work.at[idx, 'velocidad_viento'] = om_row['velocidad_viento']
+                df_work.at[idx, 'direccion_viento'] = om_row['direccion_viento']
+                # Repartir precipitación horaria entre las N lecturas de esa hora para conservar exacta la sumatoria (mm)
+                df_work.at[idx, 'precipitacion'] = round(float(om_row['precipitacion_1h']) / n_tot_h, 3)
+                es_local = (om_row.get('fuente_resiliencia') == 'RESILIENCIA_ALTIMETRICA_LOCAL')
+                df_work.at[idx, 'origen_dato_resiliencia'] = 'RESILIENCIA_ALTIMETRICA_LOCAL' if es_local else 'RESILIENCIA_OPEN_METEO_RECUPERACION'
+                df_work.at[idx, 'estado_bateria'] = 'RESILIENCIA_LOCAL (ESTACION FUERA DE LINEA)' if es_local else 'RESILIENCIA_OPEN_METEO (ESTACION EN RECUPERACION)'
+
+    df_work.drop(columns=['hora_col', '_reemplazar'], errors='ignore', inplace=True)
+    return df_work.sort_values('timestamp', ascending=False).reset_index(drop=True)
+
 # ============================================================
 # METADATOS GEODÉSICOS OFICIALES DE LAS 5 PLANTAS DE TRATAMIENTO (PTAP)
 # Y ARQUITECTURA PREPARADA PARA CAPTACIONES & SENSORES RADAR SOMMER RQ-30
@@ -4290,12 +4569,18 @@ def preparar_df_para_exportar(df, nombre_estacion=None):
             if 'estado_bateria' in df_enr_s.columns:
                 df_res['Origen_Telemetria'] = df_enr_s['estado_bateria']
             return df_res
-    # Exportación especializada para Estaciones Meteorológicas con unidades claras y Bandera de Calidad SCADA
+    # Exportación especializada para Estaciones Meteorológicas con unidades claras y Trazabilidad de Resiliencia Open-Meteo
     df_clean = df_export.copy()
     t_num = pd.to_numeric(df_clean.get('temperatura', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
     h_num = pd.to_numeric(df_clean.get('humedad', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
     p_num = pd.to_numeric(df_clean.get('presion', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
-    mask_ceros_scada = (t_num == 0.0) & (h_num == 0.0) & (p_num == 0.0)
+    tiene_col_origen = 'origen_dato_resiliencia' in df_clean.columns
+    if tiene_col_origen:
+        orig_ser = df_clean['origen_dato_resiliencia'].astype(str)
+        es_resil_row = orig_ser.isin(['RESILIENCIA_OPEN_METEO_RECUPERACION', 'RESILIENCIA_ALTIMETRICA_LOCAL'])
+        mask_ceros_scada = (t_num == 0.0) & (h_num == 0.0) & (p_num == 0.0) & (~es_resil_row)
+    else:
+        mask_ceros_scada = (t_num == 0.0) & (h_num == 0.0) & (p_num == 0.0)
     for col_s in ['temperatura', 'precipitacion', 'humedad', 'presion', 'velocidad_viento', 'direccion_viento']:
         if col_s in df_clean.columns:
             df_clean.loc[mask_ceros_scada, col_s] = np.nan
@@ -4336,8 +4621,161 @@ def preparar_df_para_exportar(df, nombre_estacion=None):
                 df_res[col_nueva] = pd.to_numeric(df_clean[col_orig], errors='coerce').round(0)
             else:
                 df_res[col_nueva] = df_clean[col_orig]
-    df_res['Calidad_Dato'] = np.where(mask_ceros_scada, 'NULL_CAIDA_SCADA', 'OK_VALIDO')
+    if tiene_col_origen:
+        orig_map = {
+            'RESILIENCIA_OPEN_METEO_RECUPERACION': 'RESILIENCIA_OPEN_METEO (ESTACION EN RECUPERACION)',
+            'RESILIENCIA_ALTIMETRICA_LOCAL': 'RESILIENCIA_LOCAL (ESTACION FUERA DE LINEA)',
+            'PENDIENTE_RESILIENCIA': 'NULL_CAIDA_SCADA',
+            'OK_SENSOR_FISICO': 'OK_SENSOR_FISICO'
+        }
+        cal_serie = df_clean['origen_dato_resiliencia'].astype(str).map(orig_map).fillna('OK_SENSOR_FISICO')
+        df_res['Calidad_Dato'] = np.where(mask_ceros_scada, 'NULL_CAIDA_SCADA', cal_serie)
+    else:
+        df_res['Calidad_Dato'] = np.where(mask_ceros_scada, 'NULL_CAIDA_SCADA', 'OK_SENSOR_FISICO')
     return df_res.reset_index(drop=True)
+
+def consolidar_tabla_historica_meteorologica(df, escala="Diario"):
+    """
+    Construye consolidados históricos (Diario, Mensual o Anual) para estaciones meteorológicas
+    preservando la sumatoria exacta de lluvia (mm), viento dual (m/s y km/h) y la trazabilidad
+    explícita entre Sensor Físico y Resiliencia Open-Meteo.
+    """
+    if df is None or df.empty or 'timestamp' not in df.columns:
+        return pd.DataFrame()
+    df_c = df.copy()
+    ts_c = pd.to_datetime(df_c['timestamp'], errors='coerce')
+    if ts_c.dt.tz is None:
+        ts_c = ts_c.dt.tz_localize(colombia_tz, ambiguous='NaT', nonexistent='shift_forward')
+    else:
+        ts_c = ts_c.dt.tz_convert(colombia_tz)
+    df_c['ts_col'] = ts_c
+    df_c = df_c.dropna(subset=['ts_col']).sort_values('ts_col').reset_index(drop=True)
+    if df_c.empty:
+        return pd.DataFrame()
+
+    t_s = pd.to_numeric(df_c.get('temperatura', pd.Series(dtype=float)), errors='coerce')
+    h_s = pd.to_numeric(df_c.get('humedad', pd.Series(dtype=float)), errors='coerce')
+    p_s = pd.to_numeric(df_c.get('presion', pd.Series(dtype=float)), errors='coerce')
+    pr_s = pd.to_numeric(df_c.get('precipitacion', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
+    v_s = pd.to_numeric(df_c.get('velocidad_viento', pd.Series(dtype=float)), errors='coerce')
+
+    if 'origen_dato_resiliencia' in df_c.columns:
+        orig_c = df_c['origen_dato_resiliencia'].astype(str)
+        df_c['_es_resil'] = orig_c.isin(['RESILIENCIA_OPEN_METEO_RECUPERACION', 'RESILIENCIA_ALTIMETRICA_LOCAL'])
+        df_c['_es_fisico'] = (orig_c == 'OK_SENSOR_FISICO') & ~((t_s.fillna(0.0) == 0.0) & (h_s.fillna(0.0) == 0.0) & (p_s.fillna(0.0) == 0.0))
+    else:
+        mask_cer = (t_s.fillna(0.0) == 0.0) & (h_s.fillna(0.0) == 0.0) & (p_s.fillna(0.0) == 0.0)
+        df_c['_es_resil'] = False
+        df_c['_es_fisico'] = ~mask_cer
+
+    # Excluir ceros sin remediar y filtrar Hold SCADA solo en lecturas físicas
+    df_c = df_c[df_c['_es_fisico'] | df_c['_es_resil']].copy()
+    if df_c.empty:
+        return pd.DataFrame()
+
+    t_v = pd.to_numeric(df_c['temperatura'], errors='coerce')
+    p_v = pd.to_numeric(df_c['presion'], errors='coerce')
+    pr_v = pd.to_numeric(df_c['precipitacion'], errors='coerce').fillna(0.0)
+    mask_hold_fis = (
+        df_c['_es_fisico']
+        & (pr_v > 0.0) & (pr_v < 10.0)
+        & (pr_v == pr_v.shift(1))
+        & (t_v == t_v.shift(1))
+        & (p_v == p_v.shift(1))
+    )
+    df_c['_precip_limpia'] = pr_v.where(~mask_hold_fis, 0.0)
+    df_c['_temp_ok'] = t_v.where(t_v > 0.0)
+    df_c['_hum_ok'] = pd.to_numeric(df_c['humedad'], errors='coerce').where(lambda x: (x > 1.0) & (x <= 100.0))
+    df_c['_pres_ok'] = p_v.where(p_v > 300.0)
+    df_c['_v_ms'] = pd.to_numeric(df_c['velocidad_viento'], errors='coerce').where(lambda x: x >= 0.0)
+    df_c['_fecha'] = df_c['ts_col'].dt.strftime('%Y-%m-%d')
+    df_c['_anio'] = df_c['ts_col'].dt.year
+    df_c['_mes'] = df_c['ts_col'].dt.month
+
+    meses_nom = {
+        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+        5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+        9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+    }
+
+    # Base diaria para contar días con lluvia en escalas Mensual y Anual
+    df_dia_aux = df_c.groupby('_fecha', as_index=False).agg(
+        _lluvia_dia=('_precip_limpia', 'sum')
+    )
+    df_dia_aux['_anio'] = pd.to_datetime(df_dia_aux['_fecha']).dt.year
+    df_dia_aux['_mes'] = pd.to_datetime(df_dia_aux['_fecha']).dt.month
+
+    if escala == "Diario":
+        keys = ['_fecha']
+    elif escala == "Mensual":
+        keys = ['_anio', '_mes']
+    else:
+        keys = ['_anio']
+
+    agg = df_c.groupby(keys, as_index=False).agg(
+        Lluvia_Total_mm=('_precip_limpia', 'sum'),
+        Lluvia_Max_Registro_mm=('_precip_limpia', 'max'),
+        Temp_Promedio_C=('_temp_ok', 'mean'),
+        Temp_Maxima_C=('_temp_ok', 'max'),
+        Temp_Minima_C=('_temp_ok', 'min'),
+        Humedad_Promedio_pct=('_hum_ok', 'mean'),
+        Presion_Promedio_hPa=('_pres_ok', 'mean'),
+        Viento_Promedio_ms=('_v_ms', 'mean'),
+        Viento_Maximo_ms=('_v_ms', 'max'),
+        Registros_Sensor_Fisico=('_es_fisico', 'sum'),
+        Registros_Resiliencia_OpenMeteo=('_es_resil', 'sum')
+    )
+
+    if escala == "Diario":
+        agg['Periodo'] = agg['_fecha']
+        agg = agg.sort_values('_fecha', ascending=False)
+    elif escala == "Mensual":
+        d_ll = df_dia_aux.groupby(['_anio', '_mes'], as_index=False).agg(
+            Dias_Con_Lluvia=('_lluvia_dia', lambda s: int((s > 0.1).sum())),
+            Dias_Evaluados=('_fecha', 'count')
+        )
+        agg = agg.merge(d_ll, on=['_anio', '_mes'], how='left')
+        agg['Periodo'] = agg.apply(lambda r: f"{meses_nom.get(int(r['_mes']), int(r['_mes']))} {int(r['_anio'])}", axis=1)
+        agg = agg.sort_values(['_anio', '_mes'], ascending=[False, False])
+    else:
+        d_ll = df_dia_aux.groupby(['_anio'], as_index=False).agg(
+            Dias_Con_Lluvia=('_lluvia_dia', lambda s: int((s > 0.1).sum())),
+            Dias_Evaluados=('_fecha', 'count')
+        )
+        agg = agg.merge(d_ll, on=['_anio'], how='left')
+        agg['Periodo'] = agg['_anio'].apply(lambda a: f"Año {int(a)}")
+        agg = agg.sort_values('_anio', ascending=False)
+
+    agg['Viento_Promedio_kmh'] = (agg['Viento_Promedio_ms'] * 3.6).round(2)
+    agg['Viento_Maximo_kmh'] = (agg['Viento_Maximo_ms'] * 3.6).round(2)
+    tot_reg = (agg['Registros_Sensor_Fisico'] + agg['Registros_Resiliencia_OpenMeteo']).clip(lower=1)
+    agg['Cobertura_Resiliencia_pct'] = ((agg['Registros_Resiliencia_OpenMeteo'] / tot_reg) * 100.0).round(1)
+
+    def _etq_origen(r):
+        rf = int(r['Registros_Sensor_Fisico'])
+        ro = int(r['Registros_Resiliencia_OpenMeteo'])
+        if ro == 0:
+            return "Sensor Físico (100%)"
+        if rf == 0:
+            return "Resiliencia Open-Meteo (Reemplazo estación fuera de línea)"
+        return "Híbrido (Sensor Físico + Resiliencia Open-Meteo)"
+
+    agg['Origen_Dato'] = agg.apply(_etq_origen, axis=1)
+    for col_r in ['Lluvia_Total_mm', 'Lluvia_Max_Registro_mm', 'Temp_Promedio_C', 'Temp_Maxima_C', 'Temp_Minima_C', 'Humedad_Promedio_pct', 'Presion_Promedio_hPa', 'Viento_Promedio_ms', 'Viento_Maximo_ms']:
+        agg[col_r] = pd.to_numeric(agg[col_r], errors='coerce').round(2)
+    agg['Registros_Sensor_Fisico'] = agg['Registros_Sensor_Fisico'].astype(int)
+    agg['Registros_Resiliencia_OpenMeteo'] = agg['Registros_Resiliencia_OpenMeteo'].astype(int)
+
+    cols_fin = ['Periodo', 'Lluvia_Total_mm', 'Lluvia_Max_Registro_mm']
+    if escala in ("Mensual", "Anual"):
+        cols_fin.extend(['Dias_Con_Lluvia', 'Dias_Evaluados'])
+    cols_fin.extend([
+        'Temp_Promedio_C', 'Temp_Maxima_C', 'Temp_Minima_C',
+        'Humedad_Promedio_pct', 'Presion_Promedio_hPa',
+        'Viento_Promedio_ms', 'Viento_Promedio_kmh', 'Viento_Maximo_ms', 'Viento_Maximo_kmh',
+        'Registros_Sensor_Fisico', 'Registros_Resiliencia_OpenMeteo', 'Cobertura_Resiliencia_pct', 'Origen_Dato'
+    ])
+    return agg[cols_fin].reset_index(drop=True)
 def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
     output = BytesIO()
     c_mean = pd.to_numeric(df.get('temperatura', pd.Series()), errors='coerce').dropna().mean() if 'temperatura' in df.columns else 0
@@ -4406,6 +4844,29 @@ def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
                 worksheet.column_dimensions[col_letter].width = min(max_len + 3, 50)
             df_registros_len = len(df_export)
         else:
+            df_met_dia = consolidar_tabla_historica_meteorologica(df, "Diario")
+            df_met_mes = consolidar_tabla_historica_meteorologica(df, "Mensual")
+            df_met_anu = consolidar_tabla_historica_meteorologica(df, "Anual")
+            for nombre_hoja, df_hm in [
+                ('Consolidado_Diario', df_met_dia),
+                ('Consolidado_Mensual', df_met_mes),
+                ('Consolidado_Anual', df_met_anu)
+            ]:
+                if not df_hm.empty:
+                    df_hm.to_excel(writer, sheet_name=nombre_hoja, index=False)
+                    ws_hm = writer.sheets[nombre_hoja]
+                    h_font_m = Font(bold=True, color="FFFFFF")
+                    h_fill_m = PatternFill(start_color="005073", end_color="005073", fill_type="solid")
+                    h_align_m = Alignment(horizontal="center", vertical="center")
+                    for col in range(1, len(df_hm.columns) + 1):
+                        cell = ws_hm.cell(row=1, column=col)
+                        cell.font = h_font_m
+                        cell.fill = h_fill_m
+                        cell.alignment = h_align_m
+                    for col in ws_hm.columns:
+                        max_len = max(len(str(cell.value or '')) for cell in col)
+                        col_letter = col[0].column_letter
+                        ws_hm.column_dimensions[col_letter].width = min(max_len + 4, 46)
             df_export.to_excel(writer, sheet_name='Datos_Meteorologicos', index=False)
             worksheet = writer.sheets['Datos_Meteorologicos']
             header_font = Font(bold=True, color="FFFFFF")
@@ -4472,6 +4933,10 @@ def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
             v_ms_exp = pd.to_numeric(df_export.get('Velocidad_Viento_ms', pd.Series(dtype=float)), errors='coerce').dropna()
             v_prom_txt = f"{v_ms_exp.mean():.2f} m/s ({v_ms_exp.mean() * 3.6:.2f} km/h)" if not v_ms_exp.empty else "Sin datos"
             v_max_txt = f"{v_ms_exp.max():.2f} m/s ({v_ms_exp.max() * 3.6:.2f} km/h)" if not v_ms_exp.empty else "Sin datos"
+            cal_col = df_export.get('Calidad_Dato', pd.Series(dtype=str)).astype(str)
+            n_fis_exp = int((cal_col.isin(['OK_SENSOR_FISICO', 'OK_VALIDO'])).sum())
+            n_res_exp = int(cal_col.str.startswith('RESILIENCIA_').sum())
+            tot_exp_ref = max(1, df_registros_len)
             metadata = pd.DataFrame({
                 'Propiedad': [
                     'Sistema',
@@ -4480,9 +4945,12 @@ def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
                     'Período',
                     'Fecha exportación',
                     'Total registros',
+                    'Registros Sensor Físico',
+                    'Registros Resiliencia Open-Meteo',
                     'Precipitación Total Acumulada (Sumatoria Período)',
                     'Velocidad Viento Promedio (m/s | km/h)',
                     'Velocidad Viento Máxima (m/s | km/h)',
+                    'Nota Técnica de Resiliencia',
                     'Responsable'
                 ],
                 'Valor': [
@@ -4492,9 +4960,12 @@ def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
                     periodo_descripcion,
                     datetime.now(colombia_tz).strftime('%Y-%m-%d %H:%M:%S'),
                     df_registros_len,
+                    f"{n_fis_exp} ({(n_fis_exp / tot_exp_ref) * 100.0:.1f}%)",
+                    f"{n_res_exp} ({(n_res_exp / tot_exp_ref) * 100.0:.1f}%)",
                     f"{lluvia_total_exp:.2f} mm",
                     v_prom_txt,
                     v_max_txt,
+                    "Los intervalos con estación fuera de línea o apagón (tramas en cero o retenidas) se completaron mediante serie horaria Open-Meteo en las coordenadas oficiales de la estación mientras se recupera la transmisión física.",
                     AUTOR
                 ]
             })
@@ -4597,14 +5068,30 @@ def generar_resumen_estadistico(df, nombre_estacion=""):
             resumen.append("")
             resumen.append("ℹ️ NOTA TÉCNICA: El caudal de rebose del Morning Glory hacia Puente Tona es aproximado mientras se calibra empíricamente esa ecuación.")
             return "\n".join(resumen)
-    # Saneamiento automático de ceros SCADA (0, 0, 0) para no contaminar promedios ni mínimos
+    # Saneamiento automático de ceros SCADA (0, 0, 0) y reporte explícito de Resiliencia Open-Meteo
     df_stat = df.copy()
     t_s = pd.to_numeric(df_stat.get('temperatura', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
     h_s = pd.to_numeric(df_stat.get('humedad', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
     p_s = pd.to_numeric(df_stat.get('presion', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
-    mask_ceros = (t_s == 0.0) & (h_s == 0.0) & (p_s == 0.0)
+    if 'origen_dato_resiliencia' in df_stat.columns:
+        orig_st = df_stat['origen_dato_resiliencia'].astype(str)
+        es_resil_st = orig_st.isin(['RESILIENCIA_OPEN_METEO_RECUPERACION', 'RESILIENCIA_ALTIMETRICA_LOCAL'])
+        mask_ceros = (t_s == 0.0) & (h_s == 0.0) & (p_s == 0.0) & (~es_resil_st)
+    else:
+        es_resil_st = pd.Series(False, index=df_stat.index)
+        mask_ceros = (t_s == 0.0) & (h_s == 0.0) & (p_s == 0.0)
     n_ceros_excluidos = int(mask_ceros.sum())
     df_valido = df_stat[~mask_ceros].copy()
+    n_resil = int(es_resil_st[~mask_ceros].sum())
+    n_fisicos = int(len(df_valido) - n_resil)
+    if n_resil > 0:
+        tot_val = max(1, len(df_valido))
+        resumen.append("🛰️ CONTINUIDAD Y RESILIENCIA SATELITAL OPEN-METEO ACTIVA:")
+        resumen.append(f"   • Registros totales del período:        {len(df_valido)} (100.0% cobertura sin ceros por caída)")
+        resumen.append(f"   • Medición directa sensor físico amb:   {n_fisicos} ({(n_fisicos / tot_val) * 100.0:.1f}%)")
+        resumen.append(f"   • Reemplazo resiliencia Open-Meteo:     {n_resil} ({(n_resil / tot_val) * 100.0:.1f}%) — Aplicado mientras la estación se recupera")
+        resumen.append("   • Nota: Cada registro reemplazado queda identificado como RESILIENCIA_OPEN_METEO en las tablas y archivos Excel/CSV.")
+        resumen.append("")
     if n_ceros_excluidos > 0:
         resumen.append(f"🛡️ CONTROL DE CALIDAD SCADA: Se convirtieron a NULL y excluyeron del promedio {n_ceros_excluidos} registros en cero (0,0,0) por reinicio/caída de enlace.")
         resumen.append("")
@@ -4629,12 +5116,17 @@ def generar_resumen_estadistico(df, nombre_estacion=""):
                 if col == 'precipitacion':
                     df_prec_ord = df_valido.sort_values('timestamp') if 'timestamp' in df_valido.columns else df_valido
                     p_ord = pd.to_numeric(df_prec_ord['precipitacion'], errors='coerce').fillna(0.0)
-                    # Filtro anti-Hold SCADA para evitar sumar tramas congeladas consecutivas
+                    # Filtro anti-Hold SCADA solo en lecturas físicas (las de Open-Meteo conservan su reparto horario)
                     if {'temperatura', 'presion'}.issubset(df_prec_ord.columns):
                         t_ord = pd.to_numeric(df_prec_ord['temperatura'], errors='coerce')
                         pr_ord = pd.to_numeric(df_prec_ord['presion'], errors='coerce')
+                        if 'origen_dato_resiliencia' in df_prec_ord.columns:
+                            es_fis_ord = ~df_prec_ord['origen_dato_resiliencia'].astype(str).isin(['RESILIENCIA_OPEN_METEO_RECUPERACION', 'RESILIENCIA_ALTIMETRICA_LOCAL'])
+                        else:
+                            es_fis_ord = pd.Series(True, index=df_prec_ord.index)
                         mask_hold_p = (
-                            (p_ord > 0.0) & (p_ord < 10.0)
+                            es_fis_ord
+                            & (p_ord > 0.0) & (p_ord < 10.0)
                             & (p_ord == p_ord.shift(1))
                             & (t_ord == t_ord.shift(1))
                             & (pr_ord == pr_ord.shift(1))
@@ -5687,11 +6179,11 @@ def consultar_picos_surata_bigquery(dias=90):
         return pd.DataFrame()
 
 @st.cache_data(ttl=600, show_spinner=False)
-def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
+def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 3):
     """
     Agrupa en BigQuery los datos diarios de todas las estaciones desde el inicio del registro 2026.
-    A partir de esta matriz base diaria se calculan las estadísticas semanales, mensuales
-    y el acumulado progresivo anual 2026.
+    Excluye tramas en (0,0,0) / humedad inválida de las estaciones meteorológicas para no contaminar
+    promedios ni mínimos, y reporta 'lecturas_vivas_dia' para activar Resiliencia Open-Meteo en días caídos.
     """
     try:
         query = """
@@ -5704,6 +6196,7 @@ def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
             SAFE_CAST(precipitacion AS FLOAT64) as precip_raw,
             SAFE_CAST(temperatura AS FLOAT64) as temp,
             SAFE_CAST(humedad AS FLOAT64) as hum,
+            SAFE_CAST(velocidad_viento AS FLOAT64) as viento,
             LAG(SAFE_CAST(precipitacion AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) as prev_p,
             LAG(SAFE_CAST(temperatura AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) as prev_t,
             LEAD(SAFE_CAST(temperatura AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) as next_t,
@@ -5760,12 +6253,20 @@ def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
                   ELSE temp
                 END
               )
+              WHEN id_estacion IN ('El_Pajal', 'Yerbabuena', 'La_Mariana', 'Vegas_del_Quemado', 'Monsalve') THEN (
+                CASE WHEN temp IS NULL OR temp <= 0.0 OR hum IS NULL OR hum <= 1.0 THEN NULL ELSE temp END
+              )
               ELSE temp
             END as temp,
             CASE
               WHEN id_estacion = 'Surata' AND (hum < 0.1 OR hum > 90.0 OR (prev_t IS NOT NULL AND next_t IS NOT NULL AND ABS(IFNULL(temp, prev_t) - prev_t) > 0.22 AND ABS(next_t - prev_t) < 0.10)) THEN NULL
+              WHEN id_estacion IN ('El_Pajal', 'Yerbabuena', 'La_Mariana', 'Vegas_del_Quemado', 'Monsalve') AND (hum IS NULL OR hum <= 1.0 OR temp IS NULL OR temp <= 0.0) THEN NULL
               ELSE hum
-            END as hum
+            END as hum,
+            CASE
+              WHEN id_estacion IN ('El_Pajal', 'Yerbabuena', 'La_Mariana', 'Vegas_del_Quemado', 'Monsalve') AND (temp IS NULL OR temp <= 0.0 OR hum IS NULL OR hum <= 1.0) THEN NULL
+              ELSE viento
+            END as viento
           FROM raw_base
           WHERE id_estacion NOT IN ('CRC_Bosconia_Caudal', 'ET_FIT401')
         ),
@@ -5786,7 +6287,8 @@ def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
               )
             END as precip_1h,
             temp,
-            hum
+            hum,
+            viento
           FROM limpia
         ),
         agrupado AS (
@@ -5807,6 +6309,9 @@ def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
               ROUND(MIN(b.hum), 1) as hum_min,
               ROUND(MAX(b.hum), 1) as hum_max,
               ROUND(AVG(b.hum), 1) as hum_prom,
+              ROUND(AVG(b.viento), 2) as viento_prom_ms,
+              ROUND(MAX(b.viento), 2) as viento_max_ms,
+              COUNTIF(b.temp IS NOT NULL AND b.hum IS NOT NULL AND b.hum > 1.0) as lecturas_vivas_dia,
               COUNT(*) as total_lecturas
           FROM base b
           WHERE b.fecha IS NOT NULL
@@ -5826,6 +6331,129 @@ def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
     except Exception as e:
         print(f"Error consultando estadísticas multitemporales: {e}")
         return pd.DataFrame()
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def completar_matriz_diaria_meteo_con_open_meteo(df_stats_base: pd.DataFrame) -> pd.DataFrame:
+    """
+    Completa en la matriz diaria multitemporal los días con caída/apagón (< 12 lecturas vivas al día
+    o temperatura nula) y los días calendario ausentes de las 5 estaciones meteorológicas usando
+    la serie histórica Open-Meteo, dejando marcada cada fila en 'dias_resiliencia_om' y 'origen_dia'.
+    """
+    if df_stats_base is None or df_stats_base.empty:
+        return df_stats_base
+
+    df_out = df_stats_base.copy()
+    df_out['fecha_dt'] = pd.to_datetime(df_out['fecha'], errors='coerce')
+    df_out['dias_resiliencia_om'] = 0
+    df_out['origen_dia'] = '📡 Sensor Físico'
+
+    df_meteo_ref = df_out[df_out['id_estacion'].isin(ESTACIONES_METEO_RESILIENCIA) & df_out['fecha_dt'].notna()]
+    if df_meteo_ref.empty:
+        return df_out.drop(columns=['fecha_dt'], errors='ignore')
+
+    hoy_d = datetime.now(colombia_tz).date()
+    f_min_red = df_meteo_ref['fecha_dt'].min().date()
+
+    # Conservar Embalse, Suratá y cualquier otro nodo no meteorológico sin tocar
+    df_no_meteo = df_out[~df_out['id_estacion'].isin(ESTACIONES_METEO_RESILIENCIA)].copy()
+    partes_meteo = []
+
+    for est_k in ESTACIONES_METEO_RESILIENCIA:
+        df_e = df_out[df_out['id_estacion'] == est_k].copy()
+        f_ini_est = min(f_min_red, df_e['fecha_dt'].min().date()) if not df_e.empty else f_min_red
+        fechas_cal = [d.date() for d in pd.date_range(start=f_ini_est, end=hoy_d, freq='D')]
+
+        mapa_exist = {}
+        if not df_e.empty:
+            for _, row_e in df_e.iterrows():
+                if pd.notna(row_e['fecha_dt']):
+                    mapa_exist[row_e['fecha_dt'].date()] = row_e.to_dict()
+
+        dias_req = []
+        for f_d in fechas_cal:
+            r_ex = mapa_exist.get(f_d)
+            if r_ex is None:
+                dias_req.append(f_d)
+            else:
+                vivas = int(pd.to_numeric(r_ex.get('lecturas_vivas_dia', 0), errors='coerce') or 0)
+                t_pr = pd.to_numeric(r_ex.get('temp_prom'), errors='coerce')
+                if vivas < 12 or pd.isna(t_pr):
+                    dias_req.append(f_d)
+
+        mapa_om_dia = {}
+        if dias_req:
+            meta_k = METADATA_ESTACIONES_AMB.get(est_k, {})
+            lat_k = float(meta_k.get("lat", 7.122739))
+            lon_k = float(meta_k.get("lon", -73.007019))
+            alt_k = float(meta_k.get("altitud_msnm", 2436.0))
+            df_om_h = obtener_historico_open_meteo_rango(
+                lat_k, lon_k, min(dias_req).isoformat(), max(dias_req).isoformat(), alt_k
+            )
+            if not df_om_h.empty:
+                df_om_h = df_om_h.copy()
+                df_om_h['fecha_d'] = df_om_h['hora_col'].dt.date
+                df_om_d = df_om_h.groupby('fecha_d', as_index=False).agg(
+                    lluvia_diaria=('precipitacion_1h', 'sum'),
+                    lluvia_pico_horario=('precipitacion_1h', 'max'),
+                    temp_min=('temperatura', 'min'),
+                    temp_max=('temperatura', 'max'),
+                    temp_prom=('temperatura', 'mean'),
+                    hum_min=('humedad', 'min'),
+                    hum_max=('humedad', 'max'),
+                    hum_prom=('humedad', 'mean'),
+                    viento_prom_ms=('velocidad_viento', 'mean'),
+                    viento_max_ms=('velocidad_viento', 'max'),
+                    horas_om=('hora_col', 'count')
+                )
+                for _, rm in df_om_d.iterrows():
+                    mapa_om_dia[rm['fecha_d']] = rm.to_dict()
+
+        filas_est = []
+        set_req = set(dias_req)
+        for f_d in fechas_cal:
+            if (f_d in set_req) and (f_d in mapa_om_dia):
+                om_d = mapa_om_dia[f_d]
+                iso_cal = f_d.isocalendar()
+                filas_est.append({
+                    'id_estacion': est_k,
+                    'fecha': f_d,
+                    'anio': f_d.year,
+                    'mes': f_d.month,
+                    'semana': iso_cal[1],
+                    'lluvia_diaria': round(float(om_d['lluvia_diaria']), 2),
+                    'lluvia_pico_horario': round(float(om_d['lluvia_pico_horario']), 2),
+                    'temp_min': round(float(om_d['temp_min']), 3),
+                    'temp_max': round(float(om_d['temp_max']), 3),
+                    'temp_prom': round(float(om_d['temp_prom']), 3),
+                    'temp_ini': round(float(om_d['temp_prom']), 3),
+                    'temp_fin': round(float(om_d['temp_prom']), 3),
+                    'horas_monitoreadas': float(om_d['horas_om']),
+                    'hum_min': round(float(om_d['hum_min']), 1),
+                    'hum_max': round(float(om_d['hum_max']), 1),
+                    'hum_prom': round(float(om_d['hum_prom']), 1),
+                    'viento_prom_ms': round(float(om_d['viento_prom_ms']), 2),
+                    'viento_max_ms': round(float(om_d['viento_max_ms']), 2),
+                    'lecturas_vivas_dia': int(om_d['horas_om']),
+                    'total_lecturas': int(om_d['horas_om']),
+                    'q_crc_dia_ls': np.nan,
+                    'dias_resiliencia_om': 1,
+                    'origen_dia': '🛰️ Resiliencia Open-Meteo'
+                })
+            elif f_d in mapa_exist:
+                r_ok = dict(mapa_exist[f_d])
+                r_ok.pop('fecha_dt', None)
+                r_ok['dias_resiliencia_om'] = 0
+                r_ok['origen_dia'] = '📡 Sensor Físico'
+                filas_est.append(r_ok)
+
+        if filas_est:
+            partes_meteo.append(pd.DataFrame(filas_est))
+
+    df_comb = pd.concat([df_no_meteo.drop(columns=['fecha_dt'], errors='ignore')] + partes_meteo, ignore_index=True)
+    df_comb['fecha_sort'] = pd.to_datetime(df_comb['fecha'], errors='coerce')
+    df_comb = df_comb.sort_values('fecha_sort', ascending=False).drop(columns=['fecha_sort']).reset_index(drop=True)
+    return df_comb
 
 
 def generar_resumen_ejecutivo_caudales_clima_bigquery(
@@ -5965,7 +6593,8 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
         "Indicador Medio": f"Cota {cota_emb_prom:.2f} msnm | Entrada {q_in_med:,.0f} L/s",
         "Máximo / Pico": f"Cota máx {cota_emb_max:.2f} msnm | Pico día {q_in_max:,.0f} L/s",
         "Acumulado / Balance": f"Vol. útil {vol_util_hm3:.2f} hm³ ({pct_util:.1f}%) • {dias_rebose} d en rebose",
-        "Observación Operativa": f"CRC media {q_crc_med:,.0f} L/s ({vol_crc_tot_hm3:.2f} hm³) • Entrada {vol_in_tot_hm3:.2f} hm³"
+        "Observación Operativa": f"CRC media {q_crc_med:,.0f} L/s ({vol_crc_tot_hm3:.2f} hm³) • Entrada {vol_in_tot_hm3:.2f} hm³",
+        "Fuente del Dato": "📡 Sensor Físico / Telemetría"
     })
 
     # ------------------------------------------------------------
@@ -6035,7 +6664,8 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
         "Indicador Medio": f"Q medio {q_sur_med:,.0f} L/s ({q_sur_med/1000.0:.2f} m³/s)",
         "Máximo / Pico": f"Q pico {q_sur_max:,.0f} L/s ({q_sur_max/1000.0:.2f} m³/s)",
         "Acumulado / Balance": f"Rango {q_sur_min:,.0f}–{q_sur_max:,.0f} L/s • {dias_crec_sur} d ≥3,800 L/s",
-        "Observación Operativa": f"Mira amb med {h_sur_med:.2f} m (máx {h_sur_max:.2f} m) | Cubre Toma Bosconia"
+        "Observación Operativa": f"Mira amb med {h_sur_med:.2f} m (máx {h_sur_max:.2f} m) | Cubre Toma Bosconia",
+        "Fuente del Dato": "📡 Telemetría Hidrológica"
     })
 
     # ------------------------------------------------------------
@@ -6092,6 +6722,16 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
         }
         t_txt = f"{t_med:.1f} °C ({t_min:.1f}–{t_max:.1f} °C)" if (t_med is not None and t_min is not None and t_max is not None) else "Sensor virtual / N/D"
         h_txt = f"HR {h_med:.0f}%" if h_med is not None else "HR N/D"
+        dias_om_m = int(pd.to_numeric(df_m.get('dias_resiliencia_om', 0), errors='coerce').fillna(0).sum()) if not df_m.empty else 0
+        dias_fis_m = max(0, d_reg - dias_om_m)
+        if d_reg == 0:
+            fuente_m_txt = "Sin registros"
+        elif dias_om_m == 0:
+            fuente_m_txt = "📡 Sensor Físico (100%)"
+        elif dias_fis_m == 0:
+            fuente_m_txt = f"🛰️ Resiliencia Open-Meteo ({dias_om_m}/{d_reg} d)"
+        else:
+            fuente_m_txt = f"🔄 Híbrido ({dias_fis_m} d Físico + {dias_om_m} d Open-Meteo)"
         filas_tabla.append({
             "Estación": f"🌦️ {est_k.replace('_', ' ')}",
             "Cuenca / Rol": cuenca_lbl,
@@ -6099,7 +6739,8 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
             "Indicador Medio": f"{t_txt} | {h_txt}",
             "Máximo / Pico": f"Pico 1h: {pk_1h:.1f} mm/h • 24h: {pk_24h:.1f} mm",
             "Acumulado / Balance": f"Lluvia acum: {ll_tot:,.1f} mm ({d_lluv} d lluvia)",
-            "Observación Operativa": f"Promedio diario {ll_tot / max(1, d_reg):.1f} mm/d"
+            "Observación Operativa": f"Promedio diario {ll_tot / max(1, d_reg):.1f} mm/d",
+            "Fuente del Dato": fuente_m_txt
         })
 
     est_con_datos = [v for v in stats_met.values() if v["dias_reg"] > 0]
@@ -6643,12 +7284,33 @@ def render_eventos_significativos_estadisticas():
     with tab_sub_estadisticas:
         st.markdown("### 📊 Climatología Dinámica y Agregaciones Multitemporales")
         st.caption("Cálculo progresivo de valores Máximos, Mínimos, Promedios y Acumulados generados automáticamente a partir de BigQuery.")
+        st.markdown("""
+        <div style="background: rgba(2, 132, 199, 0.08); border: 1px solid #0284C7; border-left: 5px solid #005073; padding: 10px 14px; border-radius: 8px; margin-bottom: 10px; font-size: 13px;">
+            💡 <strong>Tablas Históricas Hidrológicas y Meteorológicas (Diarias, Semanales, Mensuales y Anuales):</strong>
+            Seleccione abajo la <strong>Categoría</strong> (<code>Estaciones Hidrológicas</code> o <code>Estaciones Meteorológicas</code>) y la <strong>Estación</strong>.
+            Si arriba está seleccionada una estación meteorológica (ej. <em>La Mariana</em>), se preselecciona automáticamente aquí.
+        </div>
+        """, unsafe_allow_html=True)
+        activar_resil_estad = st.checkbox(
+            "🛰️ Completar días con estación fuera de línea mediante Resiliencia Open-Meteo (evita ceros y especifica origen)",
+            value=True,
+            key="chk_resil_estadisticas",
+            help="Completa los días en apagón/caída (< 12 lecturas válidas/día) o fechas ausentes usando la serie horaria Open-Meteo de la estación, dejando indicada la fuente en cada tabla."
+        )
         with st.spinner("Compilando matriz multitemporal desde BigQuery..."):
             df_stats_base = consultar_estadisticas_multitemporales_bigquery()
 
         if df_stats_base.empty:
             st.warning("⚠️ No se pudieron obtener los datos consolidados de BigQuery en este momento.")
             return
+
+        if activar_resil_estad:
+            with st.spinner("🛰️ Aplicando resiliencia histórica Open-Meteo en días fuera de línea..."):
+                df_stats_base = completar_matriz_diaria_meteo_con_open_meteo(df_stats_base)
+        else:
+            df_stats_base = df_stats_base.copy()
+            df_stats_base['dias_resiliencia_om'] = 0
+            df_stats_base['origen_dia'] = '📡 Sensor Físico'
 
         with st.expander("📝 Resumen Ejecutivo Automático de Caudales y Clima — Red MIMAT-C26 (Listo para Informes / ICA 44)", expanded=True):
             c_res_p, c_res_fmt = st.columns([1.15, 1.35])
@@ -6758,13 +7420,27 @@ def render_eventos_significativos_estadisticas():
         if not estaciones_disp:
             estaciones_disp = orden_oficial
 
+        cat_hidro_lbl = "\U0001F30A Estaciones Hidrol\u00F3gicas (Limnim\u00E9tricas)"
+        cat_meteo_lbl = "\U0001F326\uFE0F Estaciones Meteorol\u00F3gicas"
+        est_arriba = st.session_state.get("estacion_seleccionada", "Embalse")
+        if st.session_state.get("_stat_sync_top_est") != est_arriba:
+            st.session_state["_stat_sync_top_est"] = est_arriba
+            if est_arriba in ESTACIONES_METEO_RESILIENCIA:
+                st.session_state["stat_sel_cat_estacion"] = cat_meteo_lbl
+                if est_arriba in estaciones_disp:
+                    st.session_state[f"stat_sel_estacion_{cat_meteo_lbl[:8]}"] = est_arriba
+            elif est_arriba in ["Embalse", "Surata"]:
+                st.session_state["stat_sel_cat_estacion"] = cat_hidro_lbl
+                if est_arriba in estaciones_disp:
+                    st.session_state[f"stat_sel_estacion_{cat_hidro_lbl[:8]}"] = est_arriba
+
         cat_stat_sel = c_st_cat.selectbox(
             "Categor\u00EDa de Estaci\u00F3n:",
             [
-                "\U0001F30A Estaciones Hidrol\u00F3gicas (Limnim\u00E9tricas)",
-                "\U0001F326\uFE0F Estaciones Meteorol\u00F3gicas"
+                cat_hidro_lbl,
+                cat_meteo_lbl
             ],
-            index=0,
+            index=1 if est_arriba in ESTACIONES_METEO_RESILIENCIA else 0,
             key="stat_sel_cat_estacion"
         )
         if "Hidrol" in cat_stat_sel:
@@ -6959,9 +7635,21 @@ def render_eventos_significativos_estadisticas():
                     fila_p[c] = round(float(serie_num.min()), 1)
                 elif any(k in c for k in ["Días", "Lecturas"]):
                     fila_p[c] = int(serie_num.sum())
+                elif any(k in c for k in ["Viento", "Temp", "Humedad"]):
+                    fila_p[c] = round(float(serie_num.mean()), 2 if "Viento" in c else 1)
                 else:
                     fila_p[c] = round(float(serie_num.mean()), 1)
             return pd.concat([df_t, pd.DataFrame([fila_p])], ignore_index=True)
+
+        def _etq_fuente_agg(n_tot, n_om):
+            n_t = int(n_tot or 0)
+            n_o = int(n_om or 0)
+            n_f = max(0, n_t - n_o)
+            if n_o <= 0:
+                return "📡 Sensor Físico (100%)"
+            if n_f <= 0:
+                return f"🛰️ Resiliencia Open-Meteo ({n_o}/{n_t} d)"
+            return f"🔄 Híbrido ({n_f} d Físico + {n_o} d Open-Meteo)"
 
         # --------------------------------------------------------
         # 1. GRANULARIDAD: DIARIO
@@ -7133,17 +7821,35 @@ def render_eventos_significativos_estadisticas():
                     ))
                     fig_d.update_layout(title=f"Humedad Relativa Diaria (%) \u2014 {est_stat}", yaxis_title="%")
 
-                rename_cols = {
-                    'fecha': 'Fecha',
-                    'lluvia_diaria': 'Lluvia Acum. (mm)',
-                    'lluvia_pico_horario': 'Pico Horario (mm/h)',
-                    'temp_min': 'Temp M\u00EDn (\u00B0C)',
-                    'temp_max': 'Temp M\u00E1x (\u00B0C)',
-                    'temp_prom': 'Temp Prom (\u00B0C)',
-                    'hum_prom': 'Humedad Prom (%)',
-                    'total_lecturas': 'Lecturas'
-                }
-                cols_tabla = ['fecha', 'lluvia_diaria', 'lluvia_pico_horario', 'temp_min', 'temp_max', 'temp_prom', 'hum_prom', 'total_lecturas']
+                if 'viento_prom_ms' in df_view.columns:
+                    df_view['viento_prom_kmh'] = (pd.to_numeric(df_view['viento_prom_ms'], errors='coerce') * 3.6).round(2)
+                    rename_cols = {
+                        'fecha': 'Fecha',
+                        'lluvia_diaria': 'Lluvia Acum. (mm)',
+                        'lluvia_pico_horario': 'Pico Horario (mm/h)',
+                        'temp_min': 'Temp M\u00EDn (\u00B0C)',
+                        'temp_max': 'Temp M\u00E1x (\u00B0C)',
+                        'temp_prom': 'Temp Prom (\u00B0C)',
+                        'hum_prom': 'Humedad Prom (%)',
+                        'viento_prom_ms': 'Viento Prom (m/s)',
+                        'viento_prom_kmh': 'Viento Prom (km/h)',
+                        'total_lecturas': 'Lecturas',
+                        'origen_dia': 'Fuente del Dato'
+                    }
+                    cols_tabla = ['fecha', 'lluvia_diaria', 'lluvia_pico_horario', 'temp_min', 'temp_max', 'temp_prom', 'hum_prom', 'viento_prom_ms', 'viento_prom_kmh', 'total_lecturas', 'origen_dia']
+                else:
+                    rename_cols = {
+                        'fecha': 'Fecha',
+                        'lluvia_diaria': 'Lluvia Acum. (mm)',
+                        'lluvia_pico_horario': 'Pico Horario (mm/h)',
+                        'temp_min': 'Temp M\u00EDn (\u00B0C)',
+                        'temp_max': 'Temp M\u00E1x (\u00B0C)',
+                        'temp_prom': 'Temp Prom (\u00B0C)',
+                        'hum_prom': 'Humedad Prom (%)',
+                        'total_lecturas': 'Lecturas',
+                        'origen_dia': 'Fuente del Dato'
+                    }
+                    cols_tabla = ['fecha', 'lluvia_diaria', 'lluvia_pico_horario', 'temp_min', 'temp_max', 'temp_prom', 'hum_prom', 'total_lecturas', 'origen_dia']
 
             fig_d.update_layout(template="plotly_dark", height=380, hovermode="x unified")
             st.plotly_chart(fig_d, use_container_width=True)
@@ -7307,6 +8013,8 @@ def render_eventos_significativos_estadisticas():
                 ]
 
             else:
+                if 'viento_prom_ms' not in df_est.columns:
+                    df_est['viento_prom_ms'] = np.nan
                 df_sem = df_est.groupby(['anio', 'semana']).agg(
                     fecha_inicio=('fecha', 'min'),
                     fecha_fin=('fecha', 'max'),
@@ -7317,9 +8025,14 @@ def render_eventos_significativos_estadisticas():
                     temp_max_sem=('temp_max', 'max'),
                     temp_prom_sem=('temp_prom', 'mean'),
                     hum_prom_sem=('hum_prom', 'mean'),
+                    viento_prom_sem_ms=('viento_prom_ms', 'mean'),
+                    dias_om=('dias_resiliencia_om', 'sum'),
                     dias_evaluados=('fecha', 'count')
                 ).reset_index().sort_values(['anio', 'semana'], ascending=False)
                 df_sem['Semana'] = df_sem.apply(lambda r: f"Semana {int(r['semana'])} ({int(r['anio'])})", axis=1)
+                df_sem['viento_prom_sem_ms'] = pd.to_numeric(df_sem['viento_prom_sem_ms'], errors='coerce').round(2)
+                df_sem['viento_prom_sem_kmh'] = (df_sem['viento_prom_sem_ms'] * 3.6).round(2)
+                df_sem['fuente_dato'] = df_sem.apply(lambda r: _etq_fuente_agg(r['dias_evaluados'], r['dias_om']), axis=1)
 
                 col_sk1, col_sk2, col_sk3, col_sk4 = st.columns(4)
                 col_sk1.metric("Semanas Evaluadas", len(df_sem))
@@ -7364,9 +8077,12 @@ def render_eventos_significativos_estadisticas():
                     'temp_min_sem': 'Temp M\u00EDn (\u00B0C)',
                     'temp_max_sem': 'Temp M\u00E1x (\u00B0C)',
                     'temp_prom_sem': 'Temp Prom (\u00B0C)',
-                    'dias_evaluados': 'D\u00EDas Monitoreados'
+                    'viento_prom_sem_ms': 'Viento Prom (m/s)',
+                    'viento_prom_sem_kmh': 'Viento Prom (km/h)',
+                    'dias_evaluados': 'D\u00EDas Monitoreados',
+                    'fuente_dato': 'Fuente del Dato'
                 }
-                cols_sem = ['Semana', 'fecha_inicio', 'fecha_fin', 'lluvia_semanal', 'pico_max_semanal', 'dias_con_lluvia', 'temp_min_sem', 'temp_max_sem', 'temp_prom_sem', 'dias_evaluados']
+                cols_sem = ['Semana', 'fecha_inicio', 'fecha_fin', 'lluvia_semanal', 'pico_max_semanal', 'dias_con_lluvia', 'temp_min_sem', 'temp_max_sem', 'temp_prom_sem', 'viento_prom_sem_ms', 'viento_prom_sem_kmh', 'dias_evaluados', 'fuente_dato']
 
             fig_s.update_layout(template="plotly_dark", height=380)
             st.plotly_chart(fig_s, use_container_width=True)
@@ -7518,6 +8234,8 @@ def render_eventos_significativos_estadisticas():
                 ]
 
             else:
+                if 'viento_prom_ms' not in df_est.columns:
+                    df_est['viento_prom_ms'] = np.nan
                 df_mes = df_est.groupby(['anio', 'mes']).agg(
                     lluvia_mensual=('lluvia_diaria', 'sum'),
                     pico_horario_mes=('lluvia_pico_horario', 'max'),
@@ -7526,9 +8244,14 @@ def render_eventos_significativos_estadisticas():
                     temp_max_mes=('temp_max', 'max'),
                     temp_prom_mes=('temp_prom', 'mean'),
                     hum_prom_mes=('hum_prom', 'mean'),
+                    viento_prom_mes_ms=('viento_prom_ms', 'mean'),
+                    dias_om=('dias_resiliencia_om', 'sum'),
                     dias_registrados=('fecha', 'count')
                 ).reset_index().sort_values(['anio', 'mes'], ascending=False)
                 df_mes['Mes Nombre'] = df_mes.apply(lambda r: f"{meses_es.get(int(r['mes']), r['mes'])} {int(r['anio'])}", axis=1)
+                df_mes['viento_prom_mes_ms'] = pd.to_numeric(df_mes['viento_prom_mes_ms'], errors='coerce').round(2)
+                df_mes['viento_prom_mes_kmh'] = (df_mes['viento_prom_mes_ms'] * 3.6).round(2)
+                df_mes['fuente_dato'] = df_mes.apply(lambda r: _etq_fuente_agg(r['dias_registrados'], r['dias_om']), axis=1)
 
                 col_m1, col_m2, col_m3, col_m4 = st.columns(4)
                 col_m1.metric("Meses con Datos", len(df_mes))
@@ -7570,9 +8293,12 @@ def render_eventos_significativos_estadisticas():
                     'temp_min_mes': 'Temp M\u00EDn (\u00B0C)',
                     'temp_max_mes': 'Temp M\u00E1x (\u00B0C)',
                     'temp_prom_mes': 'Temp Prom (\u00B0C)',
-                    'dias_registrados': 'D\u00EDas con Datos'
+                    'viento_prom_mes_ms': 'Viento Prom (m/s)',
+                    'viento_prom_mes_kmh': 'Viento Prom (km/h)',
+                    'dias_registrados': 'D\u00EDas con Datos',
+                    'fuente_dato': 'Fuente del Dato'
                 }
-                cols_mes = ['Mes Nombre', 'lluvia_mensual', 'pico_horario_mes', 'dias_con_lluvia', 'temp_min_mes', 'temp_max_mes', 'temp_prom_mes', 'dias_registrados']
+                cols_mes = ['Mes Nombre', 'lluvia_mensual', 'pico_horario_mes', 'dias_con_lluvia', 'temp_min_mes', 'temp_max_mes', 'temp_prom_mes', 'viento_prom_mes_ms', 'viento_prom_mes_kmh', 'dias_registrados', 'fuente_dato']
 
             fig_m.update_layout(template="plotly_dark", height=380)
             st.plotly_chart(fig_m, use_container_width=True)
@@ -7691,6 +8417,8 @@ def render_eventos_significativos_estadisticas():
                 ]
 
             else:
+                if 'viento_prom_ms' not in df_est.columns:
+                    df_est['viento_prom_ms'] = np.nan
                 df_anual = df_est.groupby('anio').agg(
                     lluvia_anual=('lluvia_diaria', 'sum'),
                     pico_anual_horario=('lluvia_pico_horario', 'max'),
@@ -7699,15 +8427,20 @@ def render_eventos_significativos_estadisticas():
                     temp_min_anual=('temp_min', 'min'),
                     temp_max_anual=('temp_max', 'max'),
                     temp_prom_anual=('temp_prom', 'mean'),
+                    viento_prom_anual_ms=('viento_prom_ms', 'mean'),
+                    dias_om=('dias_resiliencia_om', 'sum'),
                     dias_monitoreados=('fecha', 'count')
                 ).reset_index().sort_values('anio', ascending=False)
+                df_anual['viento_prom_anual_ms'] = pd.to_numeric(df_anual['viento_prom_anual_ms'], errors='coerce').round(2)
+                df_anual['viento_prom_anual_kmh'] = (df_anual['viento_prom_anual_ms'] * 3.6).round(2)
+                df_anual['fuente_dato'] = df_anual.apply(lambda r: _etq_fuente_agg(r['dias_monitoreados'], r['dias_om']), axis=1)
 
                 for idx, r_an in df_anual.iterrows():
                     anio_val = int(r_an['anio'])
                     st.markdown(f"#### \U0001F4C5 Resumen Acumulado A\u00F1o {anio_val} \u2014 Estaci\u00F3n {est_stat}")
                     k1, k2, k3, k4 = st.columns(4)
                     k1.metric("Lluvia Acumulada Anual", f"{r_an['lluvia_anual']:.1f} mm")
-                    k2.metric("D\u00EDas Monitoreados", f"{int(r_an['dias_monitoreados'])} d\u00EDas")
+                    k2.metric("D\u00EDas Monitoreados", f"{int(r_an['dias_monitoreados'])} d\u00EDas", delta=r_an['fuente_dato'], delta_color="off")
                     k3.metric("D\u00EDas con Lluvia", f"{int(r_an['dias_con_lluvia'])} d\u00EDas")
                     k4.metric("D\u00EDa M\u00E1s Lluvioso", f"{r_an['pico_diario_max']:.1f} mm")
 
@@ -7720,9 +8453,12 @@ def render_eventos_significativos_estadisticas():
                     'temp_min_anual': 'Temp M\u00EDnima (\u00B0C)',
                     'temp_max_anual': 'Temp M\u00E1xima (\u00B0C)',
                     'temp_prom_anual': 'Temp Media (\u00B0C)',
-                    'dias_monitoreados': 'D\u00EDas Registrados'
+                    'viento_prom_anual_ms': 'Viento Prom (m/s)',
+                    'viento_prom_anual_kmh': 'Viento Prom (km/h)',
+                    'dias_monitoreados': 'D\u00EDas Registrados',
+                    'fuente_dato': 'Fuente del Dato'
                 }
-                cols_an = ['anio', 'lluvia_anual', 'pico_diario_max', 'pico_anual_horario', 'dias_con_lluvia', 'temp_min_anual', 'temp_max_anual', 'temp_prom_anual', 'dias_monitoreados']
+                cols_an = ['anio', 'lluvia_anual', 'pico_diario_max', 'pico_anual_horario', 'dias_con_lluvia', 'temp_min_anual', 'temp_max_anual', 'temp_prom_anual', 'viento_prom_anual_ms', 'viento_prom_anual_kmh', 'dias_monitoreados', 'fuente_dato']
 
             df_show_an = df_anual[cols_an].rename(columns=rename_an)
             if es_embalse:
@@ -9884,61 +10620,37 @@ with tab_series:
                 if (std_t < 0.001 and std_v < 0.001) or horas_sin_dato_sano > 4.0:
                     usar_serie_virtual = True
             df_virt_serie = pd.DataFrame()
-            if usar_serie_virtual:
-                meta_st = METADATA_ESTACIONES_AMB.get(seleccion, {})
-                lat_st = meta_st.get("lat", 7.195831)
-                lon_st = meta_st.get("lon", -72.914719)
-                alt_st = meta_st.get("altitud_msnm", 3400.25)
-                df_sat_s = obtener_pronostico_open_meteo(lat_st, lon_st, past_days=14, forecast_days=1)
-                if not df_sat_s.empty:
-                    df_sat_s = df_sat_s.copy()
-                    t_sat = pd.to_datetime(df_sat_s['time'])
-                    if t_sat.dt.tz is None:
-                        df_sat_s['timestamp'] = t_sat.dt.tz_localize(colombia_tz)
+            tiene_huecos_scada = (len(df_fisico_valido) < len(df_plot))
+            if (seleccion in ESTACIONES_METEO_RESILIENCIA) and (usar_serie_virtual or tiene_huecos_scada):
+                t_min_w = df_plot['timestamp'].min() if not df_plot.empty else (datetime.now(colombia_tz) - timedelta(hours=24))
+                t_max_w = df_plot['timestamp'].max() if not df_plot.empty else datetime.now(colombia_tz)
+                df_resil_s = aplicar_resiliencia_historica_open_meteo(df_plot, seleccion, f_ini=t_min_w, f_fin=t_max_w)
+                if not df_resil_s.empty:
+                    df_graficar = df_resil_s.sort_values('timestamp')
+                    orig_s = df_graficar.get('origen_dato_resiliencia', pd.Series('OK_SENSOR_FISICO', index=df_graficar.index)).astype(str)
+                    n_res_s = int(orig_s.isin(['RESILIENCIA_OPEN_METEO_RECUPERACION', 'RESILIENCIA_ALTIMETRICA_LOCAL']).sum())
+                    n_fis_s = int(len(df_graficar) - n_res_s)
+                    if n_res_s > 0 and n_fis_s == 0:
+                        st.markdown(f"""
+                        <div style="background: rgba(0, 204, 150, 0.10); border: 1px solid #00CC96; border-left: 5px solid #00CC96; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px;">
+                            🛰️ <strong>Serie Reconstruida por Resiliencia Open-Meteo (Estación en Recuperación):</strong>
+                            Dado que las lecturas en BigQuery de <strong>{seleccion.replace('_', ' ')}</strong> en esta ventana presentan caída o apagón (tramas en <code>0.0</code> o sin variación), se completan los <strong>{n_res_s}</strong> registros mediante la serie histórica horaria Open-Meteo.
+                        </div>
+                        """, unsafe_allow_html=True)
+                        sufijo_titulo = " [Resiliencia Open-Meteo]"
+                    elif n_res_s > 0:
+                        st.markdown(f"""
+                        <div style="background: rgba(0, 204, 150, 0.10); border: 1px solid #00CC96; border-left: 5px solid #00CC96; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px;">
+                            🛰️ <strong>Continuidad Híbrida (Sensor Físico + Resiliencia Open-Meteo):</strong>
+                            Se empalman <strong>{n_fis_s}</strong> lecturas de sensor físico de <strong>{seleccion.replace('_', ' ')}</strong> con <strong>{n_res_s}</strong> registros de reemplazo Open-Meteo durante los tramos fuera de línea.
+                        </div>
+                        """, unsafe_allow_html=True)
+                        sufijo_titulo = " [Sensor Físico + Resiliencia Open-Meteo]"
                     else:
-                        df_sat_s['timestamp'] = t_sat.dt.tz_convert(colombia_tz)
-                    t_min_w = df_plot['timestamp'].min() if not df_plot.empty else (datetime.now(colombia_tz) - timedelta(hours=24))
-                    t_max_w = datetime.now(colombia_tz)
-                    df_virt_serie = df_sat_s[(df_sat_s['timestamp'] >= t_min_w - timedelta(hours=1)) & (df_sat_s['timestamp'] <= t_max_w)].copy()
-                    if not df_virt_serie.empty:
-                        df_virt_serie.rename(columns={
-                            'temperature_2m': 'temperatura',
-                            'precipitation': 'precipitacion',
-                            'relative_humidity_2m': 'humedad',
-                            'wind_speed_10m': 'velocidad_viento',
-                            'wind_direction_10m': 'direccion_viento'
-                        }, inplace=True)
-                        # Open-Meteo retorna viento en km/h; convertir a m/s para homogeneidad con BigQuery/SCADA
-                        df_virt_serie['velocidad_viento'] = (pd.to_numeric(df_virt_serie['velocidad_viento'], errors='coerce') / 3.6).round(2)
-                        # Presión barométrica dinámica modulada por temperatura horaria + marea barométrica semidiurna tropical
-                        horas_float = df_virt_serie['timestamp'].dt.hour + df_virt_serie['timestamp'].dt.minute / 60.0
-                        marea_hpa = 1.15 * np.sin(2.0 * np.pi * (horas_float - 4.0) / 12.0)
-                        pres_base_isa = calcular_presion_atmosferica_hpa(alt_st, 10.0)
-                        df_virt_serie['presion'] = np.round(pres_base_isa + marea_hpa + (df_virt_serie['temperatura'] - 10.0) * 0.08, 2)
-            if not df_virt_serie.empty and len(df_fisico_valido) < 3:
-                st.markdown(f"""
-                <div style="background: rgba(0, 204, 150, 0.10); border: 1px solid #00CC96; border-left: 5px solid #00CC96; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px;">
-                    🛰️ <strong>Serie Horaria Reconstruida con Sensor Virtual Satelital (Open-Meteo + Modelo Barométrico ISA):</strong>
-                    Dado que las lecturas en BigQuery de <strong>{seleccion.replace('_', ' ')}</strong> en esta ventana están en <code>0.0</code>, se grafican las curvas físicas reconstruidas por satélite sobre las coordenadas exactas de la estación (<code>{lat_st:.4f}°N, {lon_st:.4f}°W</code>).
-                </div>
-                """, unsafe_allow_html=True)
-                df_graficar = df_virt_serie.sort_values('timestamp')
-                sufijo_titulo = " [Sensor Virtual Satelital]"
-            elif not df_virt_serie.empty and usar_serie_virtual:
-                st.markdown(f"""
-                <div style="background: rgba(0, 204, 150, 0.10); border: 1px solid #00CC96; border-left: 5px solid #00CC96; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px;">
-                    🛰️ <strong>Continuidad Híbrida (Terreno + Sensor Virtual Satelital):</strong>
-                    Se empalman los datos físicos válidos de <strong>{seleccion.replace('_', ' ')}</strong> con el respaldo satelital durante las horas sin transmisión activa.
-                </div>
-                """, unsafe_allow_html=True)
-                ult_sano = df_fisico_valido[df_fisico_valido['temperatura'].diff().abs().fillna(0.1) > 0.0001]['timestamp'].max()
-                if pd.isna(ult_sano):
-                    ult_sano = df_fisico_valido['timestamp'].min()
-                df_f_tramo = df_fisico_valido[df_fisico_valido['timestamp'] <= ult_sano]
-                df_v_tramo = df_virt_serie[df_virt_serie['timestamp'] > ult_sano]
-                cols_comunes = ['timestamp', 'temperatura', 'precipitacion', 'humedad', 'presion', 'velocidad_viento', 'direccion_viento']
-                df_graficar = pd.concat([df_f_tramo[cols_comunes], df_v_tramo[cols_comunes]], ignore_index=True).sort_values('timestamp')
-                sufijo_titulo = " [Físico + Respaldo Virtual]"
+                        sufijo_titulo = ""
+                else:
+                    df_graficar = df_fisico_valido if not df_fisico_valido.empty else df_plot
+                    sufijo_titulo = ""
             else:
                 df_graficar = df_fisico_valido if not df_fisico_valido.empty else df_plot
                 sufijo_titulo = ""
@@ -9994,44 +10706,88 @@ with tab_series:
                         st.metric("🧭 Dir. Predominante", f"{m_dir.iloc[0]:.0f}°" if not m_dir.empty else "N/A")
     # Descarga Oficial (Exclusiva para Estaciones Físicas con telemetría histórica en BigQuery)
     if not es_locacion_operativa_series:
+        import calendar
         st.markdown("---")
-        st.subheader("📥 Descarga Oficial de Datos")
+        st.subheader("📥 Descarga Oficial de Datos y Tablas Históricas")
+        hoy = datetime.now(colombia_tz)
         col_per1, col_per2 = st.columns(2)
         with col_per1:
-            opciones_periodo = ["Diario (24h)", "Semanal", "Mensual", "Semestral", "Anual"]
+            opciones_periodo = ["Diario (24h)", "Semanal", "Mensual (Últimos 30d)", "Mes Específico (Calendario)", "Semestral", "Anual"]
             op_periodo = st.radio("Período predefinido:", opciones_periodo, index=0)
         with col_per2:
             op_custom = st.checkbox("📅 Personalizar fechas de descarga")
-        hoy = datetime.now(colombia_tz)
+            if seleccion in ESTACIONES_METEO_RESILIENCIA:
+                activar_resil_desc = st.checkbox(
+                    "🛰️ Completar tramos fuera de línea con Resiliencia Open-Meteo (especificando origen del dato)",
+                    value=True,
+                    key="chk_resiliencia_descarga",
+                    help="Reemplaza automáticamente las tramas en cero (0,0,0), congeladas o ausentes por la serie horaria Open-Meteo mientras se recupera la estación, dejando trazabilidad explícita."
+                )
+            else:
+                activar_resil_desc = False
         if op_custom:
             c_f1, c_f2 = st.columns(2)
             with c_f1: f_ini_d = st.date_input("Fecha Inicio:", value=hoy - timedelta(days=7), max_value=hoy)
             with c_f2: f_fin_d = st.date_input("Fecha Fin:", value=hoy, max_value=hoy)
             desc_periodo = f"Personalizado ({f_ini_d.strftime('%d/%m/%Y')} - {f_fin_d.strftime('%d/%m/%Y')})"
+        elif op_periodo == "Mes Específico (Calendario)":
+            meses_cal_map = {
+                1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+                5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+                9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+            }
+            c_mc1, c_mc2 = st.columns(2)
+            anios_cal = list(range(2025, hoy.year + 1))
+            anio_d = c_mc1.selectbox("Año:", anios_cal, index=len(anios_cal) - 1, key="desc_anio_cal")
+            mes_def = 10 if (hoy.year == 2026 and hoy.month >= 10) else hoy.month
+            mes_d = c_mc2.selectbox(
+                "Mes calendario:",
+                list(meses_cal_map.keys()),
+                index=mes_def - 1,
+                format_func=lambda m: f"{meses_cal_map[m]} {anio_d}",
+                key="desc_mes_cal"
+            )
+            ultimo_dia_m = calendar.monthrange(int(anio_d), int(mes_d))[1]
+            f_ini_d = datetime(int(anio_d), int(mes_d), 1).date()
+            f_fin_d = min(hoy.date(), datetime(int(anio_d), int(mes_d), ultimo_dia_m).date())
+            desc_periodo = f"{meses_cal_map[int(mes_d)]} {int(anio_d)} ({f_ini_d.strftime('%d/%m/%Y')} - {f_fin_d.strftime('%d/%m/%Y')})"
         else:
-            dias_map = {"Diario (24h)": 1, "Semanal": 7, "Mensual": 30, "Semestral": 180, "Anual": 365}
+            dias_map = {"Diario (24h)": 1, "Semanal": 7, "Mensual (Últimos 30d)": 30, "Semestral": 180, "Anual": 365}
             f_ini_d = hoy - timedelta(days=dias_map.get(op_periodo, 1))
             f_fin_d = hoy
             desc_periodo = f"{op_periodo} ({f_ini_d.strftime('%d/%m/%Y')} - {f_fin_d.strftime('%d/%m/%Y')})"
         # Limpieza automática si la estación seleccionada cambió respecto a los datos cargados en sesión
         if 'estacion_descarga' in st.session_state and st.session_state['estacion_descarga'] != seleccion:
             st.session_state.pop('df_descarga', None)
+            st.session_state.pop('df_descarga_raw', None)
+            st.session_state.pop('f_ini_descarga', None)
+            st.session_state.pop('f_fin_descarga', None)
             st.session_state.pop('periodo_descarga', None)
             st.session_state.pop('estacion_descarga', None)
-        st.info(f"📊 **Período seleccionado para descarga:** {desc_periodo}")
-        if st.button("📥 Cargar datos para exportar", use_container_width=True):
+        st.info(f"📊 **Período seleccionado para consulta/descarga:** {desc_periodo}")
+        if st.button("📥 Cargar datos y tablas históricas", use_container_width=True):
             with st.spinner(f"🔄 Procesando datos históricos de {seleccion} en BigQuery..."):
                 df_d = get_historical_data_range(seleccion, f_ini_d, f_fin_d)
-                if not df_d.empty:
+                if (not df_d.empty) or (seleccion in ESTACIONES_METEO_RESILIENCIA and activar_resil_desc):
                     st.session_state['df_descarga'] = df_d
+                    st.session_state['df_descarga_raw'] = df_d
+                    st.session_state['f_ini_descarga'] = f_ini_d
+                    st.session_state['f_fin_descarga'] = f_fin_d
                     st.session_state['periodo_descarga'] = desc_periodo
                     st.session_state['estacion_descarga'] = seleccion
-                    st.success(f"✅ Datos listos: {len(df_d)} registros procesados para {seleccion}")
+                    st.success(f"✅ Datos listos: {len(df_d)} registros base consultados para {seleccion}")
                 else:
                     st.warning("⚠️ Sin datos para el rango seleccionado.")
         if 'df_descarga' in st.session_state:
-            df_exp = st.session_state['df_descarga']
+            df_exp_raw = st.session_state.get('df_descarga_raw', st.session_state['df_descarga'])
             per_exp = st.session_state['periodo_descarga']
+            f_ini_exp = st.session_state.get('f_ini_descarga', f_ini_d)
+            f_fin_exp = st.session_state.get('f_fin_descarga', f_fin_d)
+            if seleccion in ESTACIONES_METEO_RESILIENCIA and activar_resil_desc:
+                with st.spinner(f"🛰️ Aplicando resiliencia histórica Open-Meteo para tramos fuera de línea de {seleccion}..."):
+                    df_exp = aplicar_resiliencia_historica_open_meteo(df_exp_raw, seleccion, f_ini=f_ini_exp, f_fin=f_fin_exp)
+            else:
+                df_exp = df_exp_raw
             with st.expander("📊 Ver Resumen Estadístico"):
                 st.text(generar_resumen_estadistico(df_exp, seleccion))
             if seleccion == "Embalse" and 'temperatura' in df_exp.columns:
@@ -10075,6 +10831,19 @@ with tab_series:
                 df_p = preparar_df_para_exportar(df_exp, seleccion)
                 lluvia_tot_desc = float(pd.to_numeric(df_p.get('Precipitacion_mm', pd.Series(dtype=float)), errors='coerce').fillna(0.0).sum())
                 v_ms_desc = pd.to_numeric(df_p.get('Velocidad_Viento_ms', pd.Series(dtype=float)), errors='coerce').dropna()
+                cal_desc = df_p.get('Calidad_Dato', pd.Series(dtype=str)).astype(str)
+                n_fis_d = int((cal_desc.isin(['OK_SENSOR_FISICO', 'OK_VALIDO'])).sum())
+                n_res_d = int(cal_desc.str.startswith('RESILIENCIA_').sum())
+                tot_d_ref = max(1, len(df_p))
+                if n_res_d > 0:
+                    st.markdown(f"""
+                    <div style="background: rgba(0, 204, 150, 0.10); border: 1px solid #00CC96; border-left: 5px solid #00CC96; padding: 10px 14px; border-radius: 8px; margin-bottom: 10px; font-size: 13px;">
+                        🛰️ <strong>Trazabilidad de Resiliencia Open-Meteo Activa:</strong>
+                        <code>{n_fis_d}</code> registros de <strong>Sensor Físico</strong> (<code>{(n_fis_d / tot_d_ref) * 100.0:.1f}%</code>) +
+                        <code>{n_res_d}</code> registros completados por <strong>Resiliencia Open-Meteo</strong> mientras la estación estuvo fuera de línea (<code>{(n_res_d / tot_d_ref) * 100.0:.1f}%</code>).
+                        Cada fila indica su origen en <code>Calidad_Dato</code> y en <code>Origen_Dato</code>.
+                    </div>
+                    """, unsafe_allow_html=True)
                 dm1, dm2, dm3 = st.columns(3)
                 dm1.metric("🌧️ Lluvia Total Período (Sumatoria)", f"{lluvia_tot_desc:.2f} mm")
                 if not v_ms_desc.empty:
@@ -10083,7 +10852,26 @@ with tab_series:
                 else:
                     dm2.metric("💨 Viento Promedio", "N/A")
                     dm3.metric("🌪️ Viento Máximo", "N/A")
-                with st.expander("📋 Ver Matriz de Datos (Con Lluvia Acumulada y Viento en m/s y km/h)"):
+                st.markdown("### 📊 Tablas Históricas Consolidadas (Sin datos en cero ni vacíos):")
+                tab_m_dia, tab_m_mes, tab_m_anu, tab_m_det = st.tabs([
+                    "📅 Consolidado Diario",
+                    "🗓️ Consolidado Mensual",
+                    "🏆 Consolidado Anual",
+                    "📋 Detalle Registro a Registro (Con Origen)"
+                ])
+                with tab_m_dia:
+                    df_md = consolidar_tabla_historica_meteorologica(df_exp, "Diario")
+                    if not df_md.empty:
+                        st.dataframe(df_md, use_container_width=True, hide_index=True)
+                with tab_m_mes:
+                    df_mm = consolidar_tabla_historica_meteorologica(df_exp, "Mensual")
+                    if not df_mm.empty:
+                        st.dataframe(df_mm, use_container_width=True, hide_index=True)
+                with tab_m_anu:
+                    df_ma = consolidar_tabla_historica_meteorologica(df_exp, "Anual")
+                    if not df_ma.empty:
+                        st.dataframe(df_ma, use_container_width=True, hide_index=True)
+                with tab_m_det:
                     st.dataframe(df_p, use_container_width=True, hide_index=True)
             c_exp1, c_exp2 = st.columns(2)
             if seleccion in ("Embalse", "Surata"):
@@ -10093,7 +10881,10 @@ with tab_series:
                 try:
                     xlsx_bytes = generar_excel_con_formato(df_exp, seleccion, per_exp)
                     st.download_button("📊 Hoja de Cálculo (.xlsx)", xlsx_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
-                    st.caption("✅ Formato Excel oficial amb (con Hoja de Balance 24h / Caudales)")
+                    if seleccion in ("Embalse", "Surata"):
+                        st.caption("✅ Formato Excel oficial amb (con Hoja de Balance 24h / Caudales)")
+                    else:
+                        st.caption("✅ Formato Excel oficial amb (con Hojas Consolidado Diario, Mensual, Anual y Trazabilidad Open-Meteo)")
                 except:
                     st.download_button("📊 Hoja de Datos (CSV)", csv_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.csv", "text/csv", use_container_width=True)
             with c_exp2:
