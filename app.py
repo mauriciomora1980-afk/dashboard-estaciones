@@ -997,13 +997,17 @@ def sincronizar_fews_ideam_surata_bigquery():
     sensor_actual_cod = "0230"
     serie_ideam_vivo = []  # Lista de tuplas: (dt_utc, val_h_crudo_m, cod_sensor)
     # 1A. Conexión Primaria en Vivo: Compilación de las 3 tablas de sensores en Socrata IDEAM (0230, 0231 y 0232)
+    dt_soc_ult = None
+    h_soc_ult = None
+    h_soc_max_1h = None
+    cod_soc_ult = "0230"
     try:
         url_socrata = (
             "https://www.datos.gov.co/resource/57sv-p2fu.json"
             "?codigoestacion=0023197700&$where=codigosensor%20in('0230','0231','0232')"
             "&$limit=90&$order=fechaobservacion%20DESC"
         )
-        r_soc = requests.get(url_socrata, timeout=1.8)
+        r_soc = requests.get(url_socrata, timeout=3.5)
         if r_soc.status_code == 200:
             datos_soc = r_soc.json()
             if isinstance(datos_soc, list) and len(datos_soc) > 0:
@@ -1027,38 +1031,69 @@ def sincronizar_fews_ideam_surata_bigquery():
                         continue
                 if por_minuto:
                     serie_ideam_vivo = sorted(por_minuto.values(), key=lambda x: x[0])
-                    ult_dt, ult_h, ult_cod = serie_ideam_vivo[-1]
+                    dt_soc_ult, h_soc_ult, cod_soc_ult = serie_ideam_vivo[-1]
                     # Revisar los registros de la última ventana horaria (~65 min desde el último reporte) para captar picos 0231
-                    recientes_1h = [x for x in serie_ideam_vivo if (ult_dt - x[0]).total_seconds() <= 3900]
-                    h_max_reciente_m = max(x[1] for x in recientes_1h) if recientes_1h else ult_h
-                    h_actual_m = ult_h
-                    sensor_actual_cod = ult_cod
-                    origen_dato = f"IDEAM_COMPILADO_3SENSORES_{ult_cod}_VIVO"
+                    recientes_1h = [x for x in serie_ideam_vivo if (dt_soc_ult - x[0]).total_seconds() <= 3900]
+                    h_soc_max_1h = max(x[1] for x in recientes_1h) if recientes_1h else h_soc_ult
+                    h_actual_m = h_soc_ult
+                    h_max_reciente_m = h_soc_max_1h
+                    sensor_actual_cod = cod_soc_ult
+                    origen_dato = f"IDEAM_COMPILADO_3SENSORES_{cod_soc_ult}_VIVO"
     except Exception:
         pass
-    # 1B. Conexión Secundaria: Visor FEWS IDEAM JSON si Socrata no respondió
-    if h_actual_m is None:
+    # 1B. Conexión Dual FEWS IDEAM JSON: consultar si Socrata falló O si Socrata tiene > 65 min de retraso
+    socrata_rezagado = (dt_soc_ult is None) or ((ahora_utc - dt_soc_ult).total_seconds() > 3900)
+    if socrata_rezagado:
         urls_fews_candidatas = [
             "https://fews.ideam.gov.co/colombia/jsonH/0023197700Hobs.json",
             "https://fews.ideam.gov.co/colombia/jsonH/0023197050Hobs.json"
         ]
         for url_fews in urls_fews_candidatas:
             try:
-                r_f = requests.get(url_fews, timeout=1.5, verify=False)
+                r_f = requests.get(url_fews, timeout=3.5, verify=False)
                 if r_f.status_code == 200 and len(r_f.text) > 50 and "obs" in r_f.text:
                     data_f = r_f.json()
                     serie_obs = data_f.get("obs", {}).get("data", [])
-                    for item in reversed(serie_obs):
-                        if isinstance(item, list) and len(item) >= 2 and item[1] is not None:
+                    puntos_fews = []
+                    for item in serie_obs:
+                        if not isinstance(item, list) or len(item) < 2 or item[1] is None:
+                            continue
+                        try:
                             val_h = float(item[1])
                             if val_h > 15.0:
                                 val_h = val_h / 100.0
-                            if 0.10 <= val_h <= 4.50:
-                                h_actual_m = round(val_h, 3)
-                                h_max_reciente_m = h_actual_m
-                                origen_dato = "FEWS_IDEAM_OTT_VIVO"
-                                break
-                    if h_actual_m is not None:
+                            if not (0.10 <= val_h <= 4.50):
+                                continue
+                            raw_t = item[0]
+                            dt_f_utc = None
+                            if isinstance(raw_t, (int, float)):
+                                ts_sec = float(raw_t) / 1000.0 if float(raw_t) > 1e11 else float(raw_t)
+                                dt_f_utc = datetime.fromtimestamp(ts_sec, tz=utc_tz)
+                            elif isinstance(raw_t, str) and raw_t.strip():
+                                t_clean = raw_t.strip().replace("Z", "")
+                                if "T" in t_clean or " " in t_clean:
+                                    dt_n = datetime.fromisoformat(t_clean.split(".")[0])
+                                    dt_f_utc = colombia_tz.localize(dt_n).astimezone(utc_tz)
+                            if dt_f_utc is not None:
+                                puntos_fews.append((dt_f_utc, round(val_h, 3), "0230"))
+                        except Exception:
+                            continue
+                    if puntos_fews:
+                        puntos_fews.sort(key=lambda x: x[0])
+                        dt_f_ult, h_f_ult, _ = puntos_fews[-1]
+                        if dt_soc_ult is None or dt_f_ult > dt_soc_ult:
+                            # Fusionar serie de FEWS sin perder picos previos de Socrata
+                            mapa_comb = {x[0].strftime('%Y-%m-%d %H:%M:%S'): x for x in serie_ideam_vivo}
+                            for pf in puntos_fews[-48:]:
+                                k_f = pf[0].strftime('%Y-%m-%d %H:%M:%S')
+                                if k_f not in mapa_comb:
+                                    mapa_comb[k_f] = pf
+                            serie_ideam_vivo = sorted(mapa_comb.values(), key=lambda x: x[0])
+                            h_actual_m = h_f_ult
+                            recientes_f = [x for x in serie_ideam_vivo if (dt_f_ult - x[0]).total_seconds() <= 3900]
+                            h_max_reciente_m = max(x[1] for x in recientes_f) if recientes_f else h_f_ult
+                            sensor_actual_cod = "0230"
+                            origen_dato = "FEWS_IDEAM_OTT_VIVO"
                         break
             except Exception:
                 pass
@@ -1090,7 +1125,7 @@ def sincronizar_fews_ideam_surata_bigquery():
                     ult_h_bq = float(rows_chk[0]['h_m'])
     except Exception:
         pass
-    # 3. Si tanto la API del IDEAM como FEWS están caídos, usar el último nivel válido de BigQuery
+    # 3. Si tanto la API del IDEAM como FEWS están caídos, usar el último nivel válido de BigQuery sin inventar hora actual
     if h_actual_m is None:
         h_actual_m = ult_h_bq if (ult_h_bq and 0.50 <= ult_h_bq <= 4.50) else 1.38
         h_max_reciente_m = h_actual_m
@@ -1099,7 +1134,7 @@ def sincronizar_fews_ideam_surata_bigquery():
     h_mira_calibrada_m = round(h_actual_m - OFFSET_SENSOR_IDEAM_MAJADAS, 3)
     h_mira_max_1h_m = round((h_max_reciente_m or h_actual_m) - OFFSET_SENSOR_IDEAM_MAJADAS, 3)
     _, q_ls_max_1h = calcular_caudal_mira_majadas(h_max_reciente_m or h_actual_m, aplicar_offset_ideam=True)
-    # 4. Persistir en BigQuery la serie compilada de los 3 sensores (0230, 0231, 0232) sin duplicar timestamps
+    # 4. Persistir en BigQuery únicamente observaciones reales obtenidas de Socrata/FEWS sin duplicar timestamps
     try:
         if serie_ideam_vivo:
             filas_nuevas = []
@@ -1119,25 +1154,11 @@ def sincronizar_fews_ideam_surata_bigquery():
                         "velocidad_viento": float(round(max(0.0, qls_u - DEMANDA_MEDIA_TOMA_BOSCONIA_LS), 1)),
                         "direccion_viento": float(int(cod_u)) if cod_u.isdigit() else 230.0, # Código del sensor (230, 231 o 232)
                         "voltaje_bateria": 12.8,
-                        "estado_bateria": f"IDEAM_COMPILADO_{suf_canal}_VIVO"
+                        "estado_bateria": f"IDEAM_COMPILADO_{suf_canal}_VIVO" if origen_dato != "FEWS_IDEAM_OTT_VIVO" else "FEWS_IDEAM_OTT_VIVO"
                     })
                     ts_existentes_bq.add(ts_str_u)
             if filas_nuevas:
                 client.insert_rows_json(tabla_bq, filas_nuevas)
-        elif ult_ts_bq is None or (ahora_utc - ult_ts_bq).total_seconds() >= 1800:
-            fila_nueva = [{
-                "timestamp": ahora_utc.strftime('%Y-%m-%d %H:%M:%S'),
-                "id_estacion": "Surata",
-                "temperatura": float(h_actual_m),
-                "precipitacion": float(q_ls),
-                "humedad": float(q_m3s),
-                "presion": 927.4,
-                "velocidad_viento": float(round(max(0.0, q_ls - DEMANDA_MEDIA_TOMA_BOSCONIA_LS), 1)),
-                "direccion_viento": 230.0,
-                "voltaje_bateria": 12.8,
-                "estado_bateria": origen_dato
-            }]
-            client.insert_rows_json(tabla_bq, fila_nueva)
     except Exception:
         pass
     return {
@@ -1150,7 +1171,7 @@ def sincronizar_fews_ideam_surata_bigquery():
         "caudal_ls": q_ls,
         "origen": origen_dato,
         "serie_vivo": serie_ideam_vivo,
-        "timestamp_utc": serie_ideam_vivo[-1][0] if serie_ideam_vivo else ahora_utc
+        "timestamp_utc": serie_ideam_vivo[-1][0] if serie_ideam_vivo else (ult_ts_bq or ahora_utc)
     }
 @st.cache_data(ttl=180)
 def get_last_reading(estacion):
@@ -4586,7 +4607,7 @@ SUBSISTEMAS_SMS_PLANTAS = [
         "estaciones": ["Florida_Rio_Frio", "La_Mariana"],
         "palabra_clave_alerta": "FLORIDA",
         "tag_boletin": "BOLETIN_FLORIDA_07AM",
-        "responsables_txt": "Jefatura PTAP Floridablanca (+573****13) & Tomero Captación Florida (+573****07)",
+        "responsables_txt": "Jefatura PTAP Floridablanca (`+573****13`) & Tomero Captación Florida (`+573****07`)",
         "lat_captacion": 7.074592,
         "lon_captacion": -73.067192,
         "umbrales_cabecera": {"amarilla": 11.7, "naranja": 18.0, "roja": 35.0},
@@ -4681,7 +4702,22 @@ def normalizar_dataframe_log_sms(df_raw: pd.DataFrame) -> pd.DataFrame:
         if col_m in df.columns:
             cand = df[col_m].fillna("").astype(str).str.strip()
             msg_serie = msg_serie.where(msg_serie.str.len() > 0, cand)
-    df["Texto SMS Enviado"] = msg_serie.replace("", "(Sin texto guardado en este registro)")
+
+    def _sintetizar_si_vacio(row_r):
+        txt_orig = str(row_r["_msg_tmp"] or "").strip()
+        if txt_orig:
+            return txt_orig
+        niv = str(row_r.get("nivel_alerta", "")).upper()
+        est = str(row_r.get("id_estacion", "")).replace("_", " ")
+        lluv = float(row_r.get("lluvia_mm", 0.0) or 0.0)
+        h_cot = str(row_r.get("Hora Colombia (COT)", ""))[5:16]
+        if "BOLETIN" in niv:
+            return f"Boletín 07:00 AM ({h_cot}) • Pron/Lluvia: {lluv:.1f} mm [Registro BQ previo a columna texto]"
+        return f"Alerta {niv or 'TEMPRANA'} en {est} ({h_cot}): {lluv:.1f} mm/h [Registro BQ previo a columna texto]"
+
+    df["_msg_tmp"] = msg_serie
+    df["Texto SMS Enviado"] = df.apply(_sintetizar_si_vacio, axis=1)
+    df.drop(columns=["_msg_tmp"], inplace=True)
 
     if "estado_twilio" in df.columns:
         df["Estatus Twilio (Enmascarado)"] = df["estado_twilio"].apply(_enmascarar_estado_twilio)
