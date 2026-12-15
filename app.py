@@ -2740,7 +2740,8 @@ def evaluar_salud_estacion(df_hist, row, estacion):
             d_h3 = pd.to_numeric(df_3h_hold['direccion_viento'], errors='coerce').dropna()
             if not t_h3.empty and not v_h3.empty and not d_h3.empty:
                 if (t_h3.max() == t_h3.min()) and (v_h3.max() == v_h3.min()) and (d_h3.max() == d_h3.min()):
-                    sensores_en_falla.append(f"Trama Congelada en Hold ({t_h3.iloc[-1]:.2f}°C / {v_h3.iloc[-1]:.1f} km/h fijos)")
+                    v_hold_ms = float(v_h3.iloc[-1])
+                    sensores_en_falla.append(f"Trama Congelada en Hold ({t_h3.iloc[-1]:.2f}°C / {v_hold_ms:.2f} m/s ({v_hold_ms * 3.6:.1f} km/h) fijos)")
     else:
         if h_val == 0.0:
             sensores_en_falla.append("Humedad (0.0%)")
@@ -2812,7 +2813,8 @@ def obtener_sensor_virtual_resiliente(estacion):
             if pd.notna(h_sat) and float(h_sat) > 0:
                 h_virtual = min(100.0, (0.5 * h_grad) + (0.5 * float(h_sat)))
             if pd.notna(v_sat) and float(v_sat) > 0:
-                v_virtual = float(v_sat)
+                # Open-Meteo retorna wind_speed_10m en km/h; convertir a m/s para homologar con SCADA/BigQuery
+                v_virtual = float(v_sat) / 3.6
             if pd.notna(d_sat) and float(d_sat) > 0:
                 d_virtual = float(d_sat)
             origen_lluvia = f"Satélite Open-Meteo en {nombre_corto} ({p_virtual:.1f} mm/h)"
@@ -2822,7 +2824,8 @@ def obtener_sensor_virtual_resiliente(estacion):
         return {
             "temperatura": round(t_virtual, 1),
             "humedad": round(h_virtual, 1),
-            "velocidad_viento": round(v_virtual, 1),
+            "velocidad_viento": round(v_virtual, 2),
+            "velocidad_viento_kmh": round(v_virtual * 3.6, 1),
             "direccion_viento": round(d_virtual, 0),
             "precipitacion": round(p_virtual, 1),
             "voltaje_bateria": 12.6,
@@ -2889,8 +2892,8 @@ def mostrar_auditoria_forense_caida(estacion: str):
         c_f1, c_f2, c_f3, c_f4 = st.columns(4)
         c_f1.metric("🕒 Última Trama Viva (Pre-Hold)", ts_ult_viva.strftime('%Y-%m-%d %H:%M'), delta=f"Temp: {ult_viva['temperatura']:.2f}°C | Hum: {ult_viva['humedad']:.0f}%")
         c_f2.metric("🔒 Valor Retenido en Hold", f"{ult_viva['presion']:.2f} hPa", delta="Pasó a 0.0 el 17-Oct 16:05", delta_color="inverse")
-        c_f3.metric("💨 Viento en Última Trama", f"{v_antes:.1f} km/h", delta=f"Dir: {d_antes:.1f}°")
-        c_f4.metric("🌪️ Pico Viento Previo al Corte", f"{v_max:.1f} km/h", delta=f"{h_max_v} ({d_max:.0f}°)", delta_color="inverse" if v_max >= 15 else "normal")
+        c_f3.metric("💨 Viento en Última Trama", f"{v_antes:.2f} m/s ({v_antes * 3.6:.1f} km/h)", delta=f"Dir: {d_antes:.1f}°")
+        c_f4.metric("🌪️ Pico Viento Previo al Corte", f"{v_max:.2f} m/s ({v_max * 3.6:.1f} km/h)", delta=f"{h_max_v} ({d_max:.0f}°)", delta_color="inverse" if (v_max * 3.6) >= 15 else "normal")
         df_mostrar = df_f.head(15).copy()
         df_mostrar['Fecha y Hora (COT)'] = df_mostrar['hora_colombia'].dt.strftime('%Y-%m-%d %H:%M:%S')
         cols_mostrar = ['Fecha y Hora (COT)', 'temperatura', 'humedad', 'precipitacion', 'velocidad_viento', 'direccion_viento', 'presion']
@@ -3256,22 +3259,22 @@ def analizar_vector_viento_mariana():
         if 140.0 <= dir_v <= 270.0 and vel_v >= 1.0:
             estado_vector = "EMPUJE_ACTIVO_GOLONDRINAS"
             factor_peso = min(1.40, max(0.85, 1.0 + (componente_empuje * 0.40)))
-            desc_vector = f"🧭 <strong>Vector Viento Activo:</strong> <code>{dir_v:.0f}° ({vel_v:.1f} km/h)</code> procedente del <strong>Sur-Suroeste (SSW)</strong>.{' <em>[Estimado por gradiente de cresta desde El Pajal]</em>' if es_estimado_mariana else ''}<br>💨 <strong>Empuje Orográfico Confirmado:</strong> Arrastre activo de nubosidad y lluvia desde la cresta de La Mariana (2,436 msnm) directamente hacia el <strong>Nacimiento de Golondrinas y El Pajal</strong> (Rumbo NNE 22°, descenso topográfico de -273 m en 2.14 km). Factor de entrega: <strong>{factor_peso:.2f}x</strong>."
+            desc_vector = f"🧭 <strong>Vector Viento Activo:</strong> <code>{dir_v:.0f}° ({vel_v:.2f} m/s | {vel_v * 3.6:.1f} km/h)</code> procedente del <strong>Sur-Suroeste (SSW)</strong>.{' <em>[Estimado por gradiente de cresta desde El Pajal]</em>' if es_estimado_mariana else ''}<br>💨 <strong>Empuje Orográfico Confirmado:</strong> Arrastre activo de nubosidad y lluvia desde la cresta de La Mariana (2,436 msnm) directamente hacia el <strong>Nacimiento de Golondrinas y El Pajal</strong> (Rumbo NNE 22°, descenso topográfico de -273 m en 2.14 km). Factor de entrega: <strong>{factor_peso:.2f}x</strong>."
             badge_html = f"<span class='badge-status' style='background: rgba(0,204,150,0.15); color: #00CC96; border: 1px solid #00CC96;'>💨 VECTOR: EMPUJE CONFIRMADO A GOLONDRINAS</span>{tag_virtual}"
         elif (dir_v < 100.0 or dir_v > 300.0) and vel_v >= 3.5:
             estado_vector = "DERIVA_RIO_FRIO"
             factor_peso = 0.30
-            desc_vector = f"🍃 <strong>Vector Viento Opuesto:</strong> <code>{dir_v:.0f}° ({vel_v:.1f} km/h)</code> procedente del <strong>Norte/Noreste</strong>.{' <em>[Estimado por gradiente desde El Pajal]</em>' if es_estimado_mariana else ''}<br>La masa nubosa drena preferentemente hacia la vertiente occidental del <strong>Río Frío (PTAP Florida)</strong>. Factor de entrega a Tona reducido a: <strong>{factor_peso:.2f}x</strong>."
+            desc_vector = f"🍃 <strong>Vector Viento Opuesto:</strong> <code>{dir_v:.0f}° ({vel_v:.2f} m/s | {vel_v * 3.6:.1f} km/h)</code> procedente del <strong>Norte/Noreste</strong>.{' <em>[Estimado por gradiente desde El Pajal]</em>' if es_estimado_mariana else ''}<br>La masa nubosa drena preferentemente hacia la vertiente occidental del <strong>Río Frío (PTAP Florida)</strong>. Factor de entrega a Tona reducido a: <strong>{factor_peso:.2f}x</strong>."
             badge_html = f"<span class='badge-status' style='background: rgba(171,99,250,0.15); color: #AB63FA; border: 1px solid #AB63FA;'>🍃 VECTOR: DERIVA HACIA RÍO FRÍO (FLORIDA)</span>{tag_virtual}"
         elif (dir_v < 100.0 or dir_v > 300.0) and vel_v >= 1.0:
             estado_vector = "DERIVA_LEVE_RIO_FRIO"
             factor_peso = max(0.40, 1.0 - ((vel_v / 3.5) * 0.60))
-            desc_vector = f"🍃 <strong>Brisa Leve del Norte:</strong> <code>{dir_v:.0f}° ({vel_v:.1f} km/h)</code>.{' <em>[Estimado desde El Pajal]</em>' if es_estimado_mariana else ''}<br>Transición orográfica: parte de la nubosidad deriva hacia el Río Frío (PTAP Florida) y el resto precipita en cumbre. Factor de entrega: <strong>{factor_peso:.2f}x</strong>."
+            desc_vector = f"🍃 <strong>Brisa Leve del Norte:</strong> <code>{dir_v:.0f}° ({vel_v:.2f} m/s | {vel_v * 3.6:.1f} km/h)</code>.{' <em>[Estimado desde El Pajal]</em>' if es_estimado_mariana else ''}<br>Transición orográfica: parte de la nubosidad deriva hacia el Río Frío (PTAP Florida) y el resto precipita en cumbre. Factor de entrega: <strong>{factor_peso:.2f}x</strong>."
             badge_html = f"<span class='badge-status' style='background: rgba(171,99,250,0.15); color: #AB63FA; border: 1px solid #AB63FA;'>🍃 VECTOR: BRISA LEVE RÍO FRÍO</span>{tag_virtual}"
         else:
             estado_vector = "REGIMEN_CONVECTIVO"
             factor_peso = 1.0
-            desc_vector = f"🌬️ <strong>Vector Viento en Calma/Convectivo:</strong> <code>{dir_v:.0f}° ({vel_v:.1f} km/h)</code>.<br>Derrame orográfico natural por gravedad desde la cresta de cumbre (2,436 msnm) hacia la vaguada receptora del Nacimiento de Golondrinas (2,163 msnm). Factor de entrega: <strong>1.00x (15% base)</strong>."
+            desc_vector = f"🌬️ <strong>Vector Viento en Calma/Convectivo:</strong> <code>{dir_v:.0f}° ({vel_v:.2f} m/s | {vel_v * 3.6:.1f} km/h)</code>.<br>Derrame orográfico natural por gravedad desde la cresta de cumbre (2,436 msnm) hacia la vaguada receptora del Nacimiento de Golondrinas (2,163 msnm). Factor de entrega: <strong>1.00x (15% base)</strong>."
             badge_html = f"<span class='badge-status' style='background: rgba(0,80,115,0.15); color: #005073; border: 1px solid #005073;'>🌬️ RÉGIMEN OROGRÁFICO ESTÁNDAR</span>{tag_virtual}"
         return {
             "dir": dir_v,
@@ -3584,7 +3587,7 @@ def renderizar_modulo_pronostico_horario_estacion(nombre_estacion, df_actual_row
             p_terr = float(df_actual_row.get('precipitacion', 0.0)) if pd.notna(df_actual_row.get('precipitacion')) else 0.0
             v_terr = float(df_actual_row.get('velocidad_viento', 0.0)) if pd.notna(df_actual_row.get('velocidad_viento')) else 0.0
             d_terr = float(df_actual_row.get('direccion_viento', 0.0)) if pd.notna(df_actual_row.get('direccion_viento')) else 0.0
-            txt_terreno = f"🌡️ Temp: <strong>{t_terr:.1f}°C</strong> | 🌧️ Lluvia: <strong>{p_terr:.1f} mm</strong> | 💨 Viento: <strong>{v_terr:.1f} km/h ({d_terr:.0f}°)</strong>"
+            txt_terreno = f"🌡️ Temp: <strong>{t_terr:.1f}°C</strong> | 🌧️ Lluvia: <strong>{p_terr:.1f} mm</strong> | 💨 Viento: <strong>{v_terr:.2f} m/s ({v_terr * 3.6:.1f} km/h • {d_terr:.0f}°)</strong>"
     else:
         txt_terreno = "📡 Telemetría en proceso de adquisición"
     txt_paralelo_html = (
@@ -4302,24 +4305,39 @@ def preparar_df_para_exportar(df, nombre_estacion=None):
         'precipitacion': 'Precipitacion_mm',
         'humedad': 'Humedad_Relativa_pct',
         'presion': 'Presion_Atmosferica_hPa',
-        'velocidad_viento': 'Velocidad_Viento_kmh',
+        'velocidad_viento': 'Velocidad_Viento_ms',
         'direccion_viento': 'Direccion_Viento_grados',
         'voltaje_bateria': 'Voltaje_Bateria_V',
         'estado_bateria': 'Estado_Bateria'
     }
-    df_res = pd.DataFrame()
+    df_res = pd.DataFrame(index=df_clean.index)
     if 'timestamp' in df_clean.columns:
-        df_res['Fecha_Hora_COT'] = pd.to_datetime(df_clean['timestamp']).dt.strftime('%Y-%m-%d %H:%M:%S')
+        ts_exp = pd.to_datetime(df_clean['timestamp'], errors='coerce')
+        df_res['Fecha_Hora_COT'] = ts_exp.dt.strftime('%Y-%m-%d %H:%M:%S')
     for col_orig, col_nueva in mapa_renombrar.items():
         if col_orig in df_clean.columns:
-            if col_orig in ['temperatura', 'precipitacion', 'humedad', 'presion', 'velocidad_viento', 'voltaje_bateria']:
+            if col_orig == 'velocidad_viento':
+                # En BigQuery/SCADA AVEVA el sensor entrega m/s; se exportan ambas unidades (m/s y km/h)
+                v_ms_exp = pd.to_numeric(df_clean[col_orig], errors='coerce')
+                df_res['Velocidad_Viento_ms'] = v_ms_exp.round(2)
+                df_res['Velocidad_Viento_kmh'] = (v_ms_exp * 3.6).round(2)
+            elif col_orig == 'precipitacion':
+                p_reg_exp = pd.to_numeric(df_clean[col_orig], errors='coerce')
+                df_res['Precipitacion_mm'] = p_reg_exp.round(2)
+                if 'timestamp' in df_clean.columns:
+                    orden_crono = pd.to_datetime(df_clean['timestamp'], errors='coerce').sort_values(kind='mergesort').index
+                    p_acum_crono = p_reg_exp.loc[orden_crono].fillna(0.0).cumsum().round(2)
+                    df_res['Precipitacion_Acumulada_Periodo_mm'] = p_acum_crono.reindex(df_clean.index)
+                else:
+                    df_res['Precipitacion_Acumulada_Periodo_mm'] = p_reg_exp.fillna(0.0).cumsum().round(2)
+            elif col_orig in ['temperatura', 'humedad', 'presion', 'voltaje_bateria']:
                 df_res[col_nueva] = pd.to_numeric(df_clean[col_orig], errors='coerce').round(2)
             elif col_orig == 'direccion_viento':
                 df_res[col_nueva] = pd.to_numeric(df_clean[col_orig], errors='coerce').round(0)
             else:
                 df_res[col_nueva] = df_clean[col_orig]
     df_res['Calidad_Dato'] = np.where(mask_ceros_scada, 'NULL_CAIDA_SCADA', 'OK_VALIDO')
-    return df_res
+    return df_res.reset_index(drop=True)
 def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
     output = BytesIO()
     c_mean = pd.to_numeric(df.get('temperatura', pd.Series()), errors='coerce').dropna().mean() if 'temperatura' in df.columns else 0
@@ -4450,9 +4468,35 @@ def generar_excel_con_formato(df, nombre_estacion, periodo_descripcion):
             ]
             metadata = pd.DataFrame(meta_rows, columns=['Parámetro Hidrológico', 'Descripción Técnica'])
         else:
+            lluvia_total_exp = float(pd.to_numeric(df_export.get('Precipitacion_mm', pd.Series(dtype=float)), errors='coerce').fillna(0.0).sum())
+            v_ms_exp = pd.to_numeric(df_export.get('Velocidad_Viento_ms', pd.Series(dtype=float)), errors='coerce').dropna()
+            v_prom_txt = f"{v_ms_exp.mean():.2f} m/s ({v_ms_exp.mean() * 3.6:.2f} km/h)" if not v_ms_exp.empty else "Sin datos"
+            v_max_txt = f"{v_ms_exp.max():.2f} m/s ({v_ms_exp.max() * 3.6:.2f} km/h)" if not v_ms_exp.empty else "Sin datos"
             metadata = pd.DataFrame({
-                'Propiedad': ['Sistema', 'Proyecto', 'Estación', 'Período', 'Fecha exportación', 'Total registros', 'Responsable'],
-                'Valor': [SISTEMA, "MIMAT-C26", nombre_estacion, periodo_descripcion, datetime.now(colombia_tz).strftime('%Y-%m-%d %H:%M:%S'), df_registros_len, AUTOR]
+                'Propiedad': [
+                    'Sistema',
+                    'Proyecto',
+                    'Estación',
+                    'Período',
+                    'Fecha exportación',
+                    'Total registros',
+                    'Precipitación Total Acumulada (Sumatoria Período)',
+                    'Velocidad Viento Promedio (m/s | km/h)',
+                    'Velocidad Viento Máxima (m/s | km/h)',
+                    'Responsable'
+                ],
+                'Valor': [
+                    SISTEMA,
+                    "MIMAT-C26",
+                    nombre_estacion,
+                    periodo_descripcion,
+                    datetime.now(colombia_tz).strftime('%Y-%m-%d %H:%M:%S'),
+                    df_registros_len,
+                    f"{lluvia_total_exp:.2f} mm",
+                    v_prom_txt,
+                    v_max_txt,
+                    AUTOR
+                ]
             })
         metadata.to_excel(writer, sheet_name='Metadatos', index=False)
         m_sheet = writer.sheets['Metadatos']
@@ -4565,17 +4609,66 @@ def generar_resumen_estadistico(df, nombre_estacion=""):
         resumen.append(f"🛡️ CONTROL DE CALIDAD SCADA: Se convirtieron a NULL y excluyeron del promedio {n_ceros_excluidos} registros en cero (0,0,0) por reinicio/caída de enlace.")
         resumen.append("")
     # Para estaciones meteorológicas (La Mariana, Yerbabuena, etc.)
+    if 'timestamp' in df_valido.columns and not df_valido.empty:
+        ts_val = pd.to_datetime(df_valido['timestamp'], errors='coerce').dropna()
+        if not ts_val.empty:
+            resumen.append(f"🕒 Período evaluado: {ts_val.min().strftime('%Y-%m-%d %H:%M')} a {ts_val.max().strftime('%Y-%m-%d %H:%M')}")
+            resumen.append("")
+    unidades_meteo = {
+        'temperatura': '°C',
+        'humedad': '%',
+        'presion': 'hPa',
+        'direccion_viento': '°',
+        'voltaje_bateria': 'V'
+    }
     cols = ['temperatura', 'precipitacion', 'humedad', 'presion', 'velocidad_viento', 'direccion_viento', 'voltaje_bateria']
     for col in cols:
         if col in df_valido.columns:
             datos = pd.to_numeric(df_valido[col], errors='coerce').dropna()
             if not datos.empty and (datos.abs().max() > 0 or col in ['temperatura', 'precipitacion']):
-                resumen.append(f"📈 {col.upper()}:")
-                resumen.append(f"   • Promedio: {datos.mean():.2f}")
-                resumen.append(f"   • Máximo:  {datos.max():.2f}")
-                resumen.append(f"   • Mínimo:  {datos.min():.2f}")
-                resumen.append(f"   • Registros válidos: {len(datos)}")
-                resumen.append("")
+                if col == 'precipitacion':
+                    df_prec_ord = df_valido.sort_values('timestamp') if 'timestamp' in df_valido.columns else df_valido
+                    p_ord = pd.to_numeric(df_prec_ord['precipitacion'], errors='coerce').fillna(0.0)
+                    # Filtro anti-Hold SCADA para evitar sumar tramas congeladas consecutivas
+                    if {'temperatura', 'presion'}.issubset(df_prec_ord.columns):
+                        t_ord = pd.to_numeric(df_prec_ord['temperatura'], errors='coerce')
+                        pr_ord = pd.to_numeric(df_prec_ord['presion'], errors='coerce')
+                        mask_hold_p = (
+                            (p_ord > 0.0) & (p_ord < 10.0)
+                            & (p_ord == p_ord.shift(1))
+                            & (t_ord == t_ord.shift(1))
+                            & (pr_ord == pr_ord.shift(1))
+                        )
+                        p_limpia = p_ord.where(~mask_hold_p, 0.0)
+                    else:
+                        p_limpia = p_ord
+                    lluvia_total = float(p_limpia.sum())
+                    reg_lluvia = int((p_limpia > 0.0).sum())
+                    resumen.append("📈 PRECIPITACION (mm):")
+                    resumen.append(f"   • Total acumulado (Sumatoria): {lluvia_total:.2f} mm")
+                    resumen.append(f"   • Promedio por registro:       {datos.mean():.2f} mm")
+                    resumen.append(f"   • Máximo por registro:         {datos.max():.2f} mm")
+                    resumen.append(f"   • Mínimo por registro:         {datos.min():.2f} mm")
+                    resumen.append(f"   • Registros con lluvia (>0mm): {reg_lluvia} de {len(datos)}")
+                    resumen.append(f"   • Registros válidos:           {len(datos)}")
+                    resumen.append("")
+                elif col == 'velocidad_viento':
+                    # En SCADA AVEVA / BigQuery el viento llega en m/s; convertir a km/h (* 3.6)
+                    resumen.append("📈 VELOCIDAD_VIENTO (m/s y km/h):")
+                    resumen.append(f"   • Promedio: {datos.mean():.2f} m/s ({datos.mean() * 3.6:.2f} km/h)")
+                    resumen.append(f"   • Máximo:   {datos.max():.2f} m/s ({datos.max() * 3.6:.2f} km/h)")
+                    resumen.append(f"   • Mínimo:   {datos.min():.2f} m/s ({datos.min() * 3.6:.2f} km/h)")
+                    resumen.append(f"   • Registros válidos: {len(datos)}")
+                    resumen.append("")
+                else:
+                    u_col = unidades_meteo.get(col, '')
+                    suf_u = f" {u_col}" if u_col else ""
+                    resumen.append(f"📈 {col.upper()}{f' ({u_col})' if u_col else ''}:")
+                    resumen.append(f"   • Promedio: {datos.mean():.2f}{suf_u}")
+                    resumen.append(f"   • Máximo:   {datos.max():.2f}{suf_u}")
+                    resumen.append(f"   • Mínimo:   {datos.min():.2f}{suf_u}")
+                    resumen.append(f"   • Registros válidos: {len(datos)}")
+                    resumen.append("")
     return "\n".join(resumen)
 # ============================================================
 # 7. MÓDULO EDV (EXTENSÓMETROS)
@@ -5722,7 +5815,7 @@ def consultar_estadisticas_multitemporales_bigquery(_v_clean: int = 2):
         )
         SELECT
             a.*,
-            IFNULL(c.q_crc_dia_ls, 25.3) as q_crc_dia_ls
+            c.q_crc_dia_ls as q_crc_dia_ls
         FROM agrupado a
         LEFT JOIN crc_diario c ON a.fecha = c.fecha
         ORDER BY a.fecha DESC
@@ -5812,7 +5905,25 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
         cota_ini_s = pd.to_numeric(df_emb.get('temp_ini', cota_p), errors='coerce').fillna(cota_p)
         cota_fin_s = pd.to_numeric(df_emb.get('temp_fin', cota_p), errors='coerce').fillna(cota_p)
         horas_s = pd.to_numeric(df_emb.get('horas_monitoreadas', 24.0), errors='coerce').fillna(24.0).clip(lower=1.0, upper=24.0)
-        q_crc_s = pd.to_numeric(df_emb.get('q_crc_dia_ls', 25.3), errors='coerce').fillna(25.3)
+        q_crc_raw = (
+            pd.to_numeric(df_emb['q_crc_dia_ls'], errors='coerce')
+            if 'q_crc_dia_ls' in df_emb.columns
+            else pd.Series(np.nan, index=df_emb.index)
+        )
+        # Rellenar días sin lectura CRC con el último dato recogido (ffill cronológico)
+        # y, si falta al inicio, con el primer dato disponible (bfill).
+        # Solo si no hubo ninguna lectura en el período se usa la lectura CRC en vivo.
+        if q_crc_raw.notna().any():
+            if 'fecha' in df_emb.columns:
+                orden_fechas_crc = pd.to_datetime(df_emb['fecha'], errors='coerce').sort_values().index
+            else:
+                orden_fechas_crc = df_emb.index
+            q_crc_s = q_crc_raw.loc[orden_fechas_crc].ffill().bfill().reindex(df_emb.index)
+        else:
+            q_crc_s = pd.Series(
+                float(globals().get('q_salida_crc_actual', 0.0) or 0.0),
+                index=df_emb.index
+            )
         q_mg_s = cota_p.apply(lambda c: calcular_caudal_morning_glory(float(c))[1] if pd.notna(c) else 0.0)
         q_out_s = q_crc_s + q_mg_s + 51.0
         v_ini_m3 = cota_ini_s.apply(lambda c: interpolar_volumen(float(c)) * 1_000_000.0 if pd.notna(c) else 0.0)
@@ -5838,7 +5949,7 @@ def generar_resumen_ejecutivo_caudales_clima_bigquery(
         cota_emb_prom = float(get_cota_embalse_actual_segura())
         cota_emb_max = cota_emb_prom
         cota_emb_min = cota_emb_prom
-        q_crc_med = float(q_salida_crc_actual) if 'q_salida_crc_actual' in globals() else 25.3
+        q_crc_med = float(q_salida_crc_actual) if 'q_salida_crc_actual' in globals() else 0.0
         hid_emb = calcular_hidraulica_embalse(cota_emb_prom, q_crc_med)
         vol_util_hm3 = float(hid_emb['volumen_util_hm3'])
         pct_util = float(hid_emb['porcentaje_util'])
@@ -6737,7 +6848,25 @@ def render_eventos_significativos_estadisticas():
             df_est['descarga_mg_max_ls'] = df_est['cota_max_msnm'].apply(
                 lambda c: round(calcular_caudal_morning_glory(float(c))[1], 1) if pd.notna(c) else 0.0
             )
-            df_est['q_crc_prom_ls'] = pd.to_numeric(df_est.get('q_crc_dia_ls', 25.3), errors='coerce').fillna(25.3).round(1)
+            q_crc_est_raw = (
+                pd.to_numeric(df_est['q_crc_dia_ls'], errors='coerce')
+                if 'q_crc_dia_ls' in df_est.columns
+                else pd.Series(np.nan, index=df_est.index)
+            )
+            if q_crc_est_raw.notna().any():
+                if 'fecha' in df_est.columns:
+                    orden_fechas_crc_est = pd.to_datetime(df_est['fecha'], errors='coerce').sort_values().index
+                else:
+                    orden_fechas_crc_est = df_est.index
+                q_crc_est_serie = (
+                    q_crc_est_raw.loc[orden_fechas_crc_est].ffill().bfill().reindex(df_est.index)
+                )
+            else:
+                q_crc_est_serie = pd.Series(
+                    float(globals().get('q_salida_crc_actual', 0.0) or 0.0),
+                    index=df_est.index
+                )
+            df_est['q_crc_prom_ls'] = q_crc_est_serie.round(1)
             df_est['vol_crc_m3'] = (df_est['q_crc_prom_ls'] * df_est['horas_dia'] * 3.6).round(1)
             df_est['vol_mg_m3'] = (df_est['descarga_mg_prom_ls'] * df_est['horas_dia'] * 3.6).round(1)
             df_est['q_salida_total_ls'] = (df_est['q_crc_prom_ls'] + df_est['descarga_mg_prom_ls'] + 51.0).round(1)
@@ -6805,6 +6934,31 @@ def render_eventos_significativos_estadisticas():
                     fila_p[c] = round(float(serie_num.sum()), 1) if "Volumen" in c or "Bosconia" in c else int(serie_num.sum())
                 elif "Cota" in c or "Vol. Almacenado" in c or "Volumen (hm³)" in c:
                     fila_p[c] = round(float(serie_num.mean()), 3)
+                else:
+                    fila_p[c] = round(float(serie_num.mean()), 1)
+            return pd.concat([df_t, pd.DataFrame([fila_p])], ignore_index=True)
+
+        def _agregar_fila_total_tabla_meteo(df_t, col_etiqueta):
+            if df_t.empty:
+                return df_t
+            fila_p = {col_etiqueta: "📊 TOTAL / PROMEDIO PERÍODO"}
+            for c in df_t.columns:
+                if c == col_etiqueta:
+                    continue
+                if c in ("Desde", "Hasta"):
+                    fila_p[c] = str(df_t[c].min()) if c == "Desde" else str(df_t[c].max())
+                    continue
+                serie_num = pd.to_numeric(df_t[c], errors='coerce').dropna()
+                if serie_num.empty:
+                    fila_p[c] = "-"
+                elif any(k in c for k in ["Lluvia Acum", "Lluvia Semanal", "Lluvia Total"]):
+                    fila_p[c] = round(float(serie_num.sum()), 1)
+                elif any(k in c for k in ["Pico", "Máx Lluvia", "Temp Máx"]):
+                    fila_p[c] = round(float(serie_num.max()), 1)
+                elif "Temp Mín" in c:
+                    fila_p[c] = round(float(serie_num.min()), 1)
+                elif any(k in c for k in ["Días", "Lecturas"]):
+                    fila_p[c] = int(serie_num.sum())
                 else:
                     fila_p[c] = round(float(serie_num.mean()), 1)
             return pd.concat([df_t, pd.DataFrame([fila_p])], ignore_index=True)
@@ -6943,9 +7097,9 @@ def render_eventos_significativos_estadisticas():
                 ]
 
             else:
-                col_k2.metric("Lluvia Diaria M\u00E1xima", f"{df_view['lluvia_diaria'].max():.1f} mm")
-                col_k3.metric("Lluvia Diaria Promedio", f"{df_view['lluvia_diaria'].mean():.1f} mm")
-                col_k4.metric("Temp M\u00E1x Absoluta", f"{df_view['temp_max'].max():.1f} \u00B0C")
+                col_k2.metric("🌧️ Lluvia Total Período (Sumatoria)", f"{df_view['lluvia_diaria'].sum():.1f} mm", delta=f"Prom: {df_view['lluvia_diaria'].mean():.1f} mm/día")
+                col_k3.metric("⛈️ Lluvia Diaria Máxima", f"{df_view['lluvia_diaria'].max():.1f} mm", delta=f"Pico 1h: {df_view['lluvia_pico_horario'].max():.1f} mm/h")
+                col_k4.metric("🌡️ Temp Máx / Mín", f"{df_view['temp_max'].max():.1f} / {df_view['temp_min'].min():.1f} °C")
 
                 if "Precipitaci\u00F3n" in variable_grafica:
                     fig_d.add_trace(go.Bar(
@@ -6997,6 +7151,8 @@ def render_eventos_significativos_estadisticas():
             df_table_d = df_view[cols_tabla].rename(columns=rename_cols)
             if es_embalse:
                 df_table_d = _agregar_fila_promedio_tabla_embalse(df_table_d, 'Fecha')
+            elif es_cuenca:
+                df_table_d = _agregar_fila_total_tabla_meteo(df_table_d, 'Fecha')
             st.dataframe(df_table_d, use_container_width=True, hide_index=True)
             csv_d = df_table_d.to_csv(index=False).encode('utf-8-sig')
             st.download_button(
@@ -7167,8 +7323,8 @@ def render_eventos_significativos_estadisticas():
 
                 col_sk1, col_sk2, col_sk3, col_sk4 = st.columns(4)
                 col_sk1.metric("Semanas Evaluadas", len(df_sem))
-                col_sk2.metric("Lluvia Semanal M\u00E1x", f"{df_sem['lluvia_semanal'].max():.1f} mm")
-                col_sk3.metric("Lluvia Semanal Prom", f"{df_sem['lluvia_semanal'].mean():.1f} mm")
+                col_sk2.metric("🌧️ Lluvia Total Acumulada", f"{df_sem['lluvia_semanal'].sum():.1f} mm", delta=f"Prom: {df_sem['lluvia_semanal'].mean():.1f} mm/sem")
+                col_sk3.metric("⛈️ Lluvia Semanal Máx", f"{df_sem['lluvia_semanal'].max():.1f} mm")
                 col_sk4.metric("Temp Semanal M\u00E1x", f"{df_sem['temp_max_sem'].max():.1f} \u00B0C")
 
                 fig_s = go.Figure()
@@ -7218,6 +7374,8 @@ def render_eventos_significativos_estadisticas():
             df_show_sem = df_sem[cols_sem].rename(columns=rename_sem)
             if es_embalse:
                 df_show_sem = _agregar_fila_promedio_tabla_embalse(df_show_sem, 'Semana ISO')
+            elif es_cuenca:
+                df_show_sem = _agregar_fila_total_tabla_meteo(df_show_sem, 'Semana ISO')
             st.dataframe(df_show_sem, use_container_width=True, hide_index=True)
             csv_s = df_show_sem.to_csv(index=False).encode('utf-8-sig')
             st.download_button(
@@ -7374,8 +7532,8 @@ def render_eventos_significativos_estadisticas():
 
                 col_m1, col_m2, col_m3, col_m4 = st.columns(4)
                 col_m1.metric("Meses con Datos", len(df_mes))
-                col_m2.metric("Mes M\u00E1s Lluvioso", f"{df_mes['lluvia_mensual'].max():.1f} mm")
-                col_m3.metric("Lluvia Mensual Promedio", f"{df_mes['lluvia_mensual'].mean():.1f} mm")
+                col_m2.metric("🌧️ Lluvia Total Acumulada", f"{df_mes['lluvia_mensual'].sum():.1f} mm", delta=f"Prom: {df_mes['lluvia_mensual'].mean():.1f} mm/mes")
+                col_m3.metric("⛈️ Mes Más Lluvioso", f"{df_mes['lluvia_mensual'].max():.1f} mm")
                 col_m4.metric("Temp M\u00E1x Mensual", f"{df_mes['temp_max_mes'].max():.1f} \u00B0C")
 
                 fig_m = go.Figure()
@@ -7422,6 +7580,8 @@ def render_eventos_significativos_estadisticas():
             df_show_mes = df_mes[cols_mes].rename(columns=rename_mes)
             if es_embalse:
                 df_show_mes = _agregar_fila_promedio_tabla_embalse(df_show_mes, 'Mes / A\u00F1o')
+            elif es_cuenca:
+                df_show_mes = _agregar_fila_total_tabla_meteo(df_show_mes, 'Mes / A\u00F1o')
             st.dataframe(df_show_mes, use_container_width=True, hide_index=True)
             csv_m = df_show_mes.to_csv(index=False).encode('utf-8-sig')
             st.download_button(
@@ -7567,6 +7727,8 @@ def render_eventos_significativos_estadisticas():
             df_show_an = df_anual[cols_an].rename(columns=rename_an)
             if es_embalse:
                 df_show_an = _agregar_fila_promedio_tabla_embalse(df_show_an, 'A\u00F1o')
+            elif es_cuenca:
+                df_show_an = _agregar_fila_total_tabla_meteo(df_show_an, 'A\u00F1o')
             st.dataframe(df_show_an, use_container_width=True, hide_index=True)
             csv_a = df_show_an.to_csv(index=False).encode('utf-8-sig')
             st.download_button(
@@ -8164,14 +8326,14 @@ with tab_situacion:
             kc1.metric("🌧️ Precipitación Actual In Situ", f"{p_now:.1f} mm/h", delta="Tiempo seco en el punto" if p_now == 0 else "Lluvia activa en el punto")
             kc2.metric("🌡️ Temperatura In Situ", f"{t_now:.1f} °C", delta=f"Cota: {meta_nodo['altitud_msnm']:,.2f} msnm")
             kc3.metric("💧 Humedad Relativa", f"{h_now:.0f} %", delta="Condición atmosférica local")
-            kc4.metric("💨 Velocidad del Viento", f"{v_now:.1f} km/h", delta=f"DMS: {meta_nodo['dms']}")
+            kc4.metric("💨 Velocidad del Viento", f"{v_now / 3.6:.2f} m/s", delta=f"{v_now:.1f} km/h • {meta_nodo['dms']}", delta_color="off")
 
             row_sintetico = pd.Series({
                 "timestamp": datetime.now(colombia_tz),
                 "precipitacion": p_now,
                 "temperatura": t_now,
                 "humedad": h_now,
-                "velocidad_viento": v_now
+                "velocidad_viento": round(v_now / 3.6, 2)
             })
             renderizar_modulo_pronostico_horario_estacion(seleccion, row_sintetico)
             mostrar_ficha_geografica_estacion(seleccion)
@@ -8265,7 +8427,7 @@ with tab_situacion:
                 c2.metric("🌧️ Precip (Virtual)", f"{p_val:.1f} mm", delta=f"{lluvia_1h:.1f} mm/h (1h)" if lluvia_1h > 0 else "0.0 mm/h")
                 c3.metric("💧 Humedad (Virtual)", f"{h_val:.1f} %")
                 c4.metric("🧭 Presión (ISA)", f"{pres_val:.1f} hPa", delta="⚠️ Valor Pegado (Ref. ISA)", delta_color="inverse", help=f"Referencia barométrica estándar ISA/OMM para {alt_est:,.0f} msnm mientras se inspecciona la estación en campo")
-                c5.metric("💨 Viento (Virtual)", f"{v_val:.1f} km/h")
+                c5.metric("💨 Viento (Virtual)", f"{v_val:.2f} m/s", delta=f"{v_val * 3.6:.1f} km/h", delta_color="off")
                 c6.metric("🧭 Dir. Viento (Virtual)", f"{d_val:.0f}°")
                 c7.metric("🔋 Voltaje", "N/A", help="Estación pendiente de revisión en campo")
             else:
@@ -8276,7 +8438,7 @@ with tab_situacion:
                     c4.metric("🧭 Presión Atm.", f"{pres_val:.1f} hPa", delta="⚠️ Valor Congelado (>2h)", delta_color="inverse", help="Valor estático sin variación real por bloqueo de datalogger / canales en 0.0")
                 else:
                     c4.metric("🧭 Presión Atm.", f"{pres_val:.1f} hPa", delta=tendencia_baro['delta_display'], delta_color=tendencia_baro['color'], help=ayuda_pres)
-                c5.metric("💨 Viento", f"{v_val:.1f} km/h")
+                c5.metric("💨 Viento", f"{v_val:.2f} m/s", delta=f"{v_val * 3.6:.1f} km/h", delta_color="off")
                 c6.metric("🧭 Dir. Viento", f"{d_val:.0f}°")
                 c7.metric("🔋 Voltaje", f"{b_val:.1f} V" if b_val > 0 else "N/A", help="Sensor de batería pendiente de integración SCADA")
             st.info(f"📅 Última lectura recibida en servidor: {row['timestamp'].strftime('%Y-%m-%d %H:%M:%S')}")
@@ -8284,11 +8446,31 @@ with tab_situacion:
                 t_series = pd.to_numeric(df_hist['temperatura'], errors='coerce').dropna()
                 t_series_valid = t_series[t_series > 0]
                 if not t_series_valid.empty and salud["es_valido"]:
+                    df_h_p = df_hist.sort_values('timestamp').copy() if 'timestamp' in df_hist.columns else df_hist.copy()
+                    t_hp = pd.to_numeric(df_h_p.get('temperatura', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
+                    h_hp = pd.to_numeric(df_h_p.get('humedad', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
+                    pr_hp = pd.to_numeric(df_h_p.get('presion', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
+                    df_h_p = df_h_p[~((t_hp == 0.0) & (h_hp == 0.0) & (pr_hp == 0.0))].copy()
+                    p_hp = pd.to_numeric(df_h_p.get('precipitacion', pd.Series(dtype=float)), errors='coerce').fillna(0.0)
+                    if {'temperatura', 'presion'}.issubset(df_h_p.columns) and not p_hp.empty:
+                        t_c_hp = pd.to_numeric(df_h_p['temperatura'], errors='coerce')
+                        pr_c_hp = pd.to_numeric(df_h_p['presion'], errors='coerce')
+                        mask_hold_hp = (p_hp > 0.0) & (p_hp < 10.0) & (p_hp == p_hp.shift(1)) & (t_c_hp == t_c_hp.shift(1)) & (pr_c_hp == pr_c_hp.shift(1))
+                        lluvia_tot_p = float(p_hp.where(~mask_hold_hp, 0.0).sum())
+                    else:
+                        lluvia_tot_p = float(p_hp.sum())
+                    v_hp = pd.to_numeric(df_h_p.get('velocidad_viento', pd.Series(dtype=float)), errors='coerce').dropna()
                     st.markdown("### 📊 Estadísticas del Período (Datos Válidos)")
-                    col1, col2, col3 = st.columns(3)
+                    col1, col2, col3, col4, col5 = st.columns(5)
                     with col1: st.metric("🔽 Temp Mínima", f"{t_series_valid.min():.1f}°C")
                     with col2: st.metric("🔼 Temp Máxima", f"{t_series_valid.max():.1f}°C")
                     with col3: st.metric("📊 Temp Promedio", f"{t_series_valid.mean():.1f}°C")
+                    with col4: st.metric("🌧️ Lluvia Total Período", f"{lluvia_tot_p:.2f} mm", delta=f"Sumatoria ({len(df_h_p)} reg.)", delta_color="off")
+                    with col5:
+                        if not v_hp.empty:
+                            st.metric("💨 Viento Promedio", f"{v_hp.mean():.2f} m/s ({v_hp.mean() * 3.6:.1f} km/h)", delta=f"Máx: {v_hp.max():.2f} m/s ({v_hp.max() * 3.6:.1f} km/h)", delta_color="off")
+                        else:
+                            st.metric("💨 Viento Promedio", "N/A")
                 elif sensor_virt:
                     meta_st_1 = METADATA_ESTACIONES_AMB.get(seleccion, {})
                     df_sat_24 = obtener_pronostico_open_meteo(meta_st_1.get("lat", 7.195831), meta_st_1.get("lon", -72.914719), past_days=2, forecast_days=1)
@@ -8297,11 +8479,21 @@ with tab_situacion:
                         t_s24 = t_s24.dt.tz_localize(colombia_tz) if t_s24.dt.tz is None else t_s24.dt.tz_convert(colombia_tz)
                         df_ult24 = df_sat_24[(t_s24 >= ahora_col - timedelta(hours=24)) & (t_s24 <= ahora_col)]
                         if not df_ult24.empty:
+                            lluvia_24_v = float(pd.to_numeric(df_ult24.get('precipitation', pd.Series(dtype=float)), errors='coerce').fillna(0.0).sum())
+                            v_24_kmh = pd.to_numeric(df_ult24.get('wind_speed_10m', pd.Series(dtype=float)), errors='coerce').dropna()
                             st.markdown("### 📊 Estadísticas Últimas 24h (Sensor Virtual Satelital)")
-                            col1, col2, col3 = st.columns(3)
+                            col1, col2, col3, col4, col5 = st.columns(5)
                             with col1: st.metric("🔽 Temp Mínima (Virtual)", f"{df_ult24['temperature_2m'].min():.1f}°C")
                             with col2: st.metric("🔼 Temp Máxima (Virtual)", f"{df_ult24['temperature_2m'].max():.1f}°C")
                             with col3: st.metric("📊 Temp Promedio (Virtual)", f"{df_ult24['temperature_2m'].mean():.1f}°C")
+                            with col4: st.metric("🌧️ Lluvia Total 24h", f"{lluvia_24_v:.1f} mm", delta="Sumatoria 24h", delta_color="off")
+                            with col5:
+                                if not v_24_kmh.empty:
+                                    v_24_ms_mean = float(v_24_kmh.mean()) / 3.6
+                                    v_24_ms_max = float(v_24_kmh.max()) / 3.6
+                                    st.metric("💨 Viento Prom (Virtual)", f"{v_24_ms_mean:.2f} m/s ({v_24_kmh.mean():.1f} km/h)", delta=f"Máx: {v_24_ms_max:.2f} m/s ({v_24_kmh.max():.1f} km/h)", delta_color="off")
+                                else:
+                                    st.metric("💨 Viento Prom (Virtual)", "N/A")
             renderizar_modulo_pronostico_horario_estacion(seleccion, row)
             mostrar_ficha_geografica_estacion(seleccion)
     else:
@@ -8487,20 +8679,20 @@ with tab_radar_72h:
                 mc1.metric("🌧️ Lluvia Próximas 24h", f"{lluvia_24h:.1f} mm", delta="Lluvia sobre el vaso" if lluvia_24h > 0 else "Sin lluvia")
                 mc2.metric("🌧️ Lluvia Total 72h", f"{lluvia_72h:.1f} mm", delta=f"+{vol_espejo_m3:,.0f} m³ al espejo (46 ha)", help="Aporte pluviométrico directo sobre el espejo de agua del embalse (462 m³/mm)")
                 mc3.metric("🌡️ Temp Prevista", f"{t_min_fc:.1f} / {t_max_fc:.1f} °C")
-                mc4.metric("💨 Ráfaga Máx Prevista", f"{v_max_fc:.1f} km/h")
+                mc4.metric("💨 Ráfaga Máx Prevista", f"{v_max_fc / 3.6:.2f} m/s", delta=f"{v_max_fc:.1f} km/h", delta_color="off")
             elif seleccion == "Surata":
                 q_est_pico_ls = CAUDAL_PROMEDIO_BASE_MAJADAS_LS + (df_fc['precipitation'].max() * 145.0)
                 mc1, mc2, mc3, mc4 = st.columns(4)
                 mc1.metric("🌧️ Lluvia 24h (Majadas)", f"{lluvia_24h:.1f} mm", delta="Sector Majadas / Bosconia" if lluvia_24h > 0 else "Tiempo seco en cañón")
                 mc2.metric("🌧️ Lluvia Total 72h", f"{lluvia_72h:.1f} mm", delta=f"Q pico proy: ~{q_est_pico_ls:,.0f} L/s", help="Proyección de respuesta hidrológica en Majadas sumando el caudal base (~2,000 L/s) y el pulso pluvial previsto")
                 mc3.metric("🌡️ Temp Cañón (756.5m)", f"{t_min_fc:.1f} / {t_max_fc:.1f} °C")
-                mc4.metric("💨 Ráfaga Máx Prevista", f"{v_max_fc:.1f} km/h")
+                mc4.metric("💨 Ráfaga Máx Prevista", f"{v_max_fc / 3.6:.2f} m/s", delta=f"{v_max_fc:.1f} km/h", delta_color="off")
             else:
                 mc1, mc2, mc3, mc4 = st.columns(4)
                 mc1.metric("🌧️ Lluvia Próximas 24h", f"{lluvia_24h:.1f} mm", delta="Lluvia esperada" if lluvia_24h > 0 else "Sin lluvia")
                 mc2.metric("🌧️ Lluvia Total 72h", f"{lluvia_72h:.1f} mm", delta="3 días acumulados")
                 mc3.metric("🌡️ Temp Prevista", f"{t_min_fc:.1f} / {t_max_fc:.1f} °C")
-                mc4.metric("💨 Ráfaga Máx Prevista", f"{v_max_fc:.1f} km/h")
+                mc4.metric("💨 Ráfaga Máx Prevista", f"{v_max_fc / 3.6:.2f} m/s", delta=f"{v_max_fc:.1f} km/h", delta_color="off")
             # Gráfica 1: Precipitación Horaria Prevista
             fig_fc_p = px.bar(
                 df_fc,
@@ -8518,7 +8710,7 @@ with tab_radar_72h:
             fig_fc_t.add_trace(go.Scatter(x=df_fc['time'], y=df_fc['temperature_2m'], mode='lines', name='Temperatura (°C)', line=dict(color='#FF4B4B', width=2.5)), secondary_y=False)
             fig_fc_t.add_trace(go.Scatter(x=df_fc['time'], y=df_fc['wind_speed_10m'], mode='lines', name='Viento (km/h)', line=dict(color='#005073', width=2, dash='dot')), secondary_y=True)
             fig_fc_t.update_layout(
-                title='🌡️ Curva de Temperatura (°C) & 💨 Velocidad de Viento (km/h) a 72 Horas',
+                title=f'🌡️ Curva de Temperatura (°C) & 💨 Viento a 72h (Máx: {v_max_fc / 3.6:.2f} m/s | {v_max_fc:.1f} km/h)',
                 xaxis_title='Fecha / Hora',
                 height=280,
                 template='plotly_white',
@@ -8557,8 +8749,11 @@ with tab_radar_72h:
     if not df_fc_all.empty:
         with st.expander("📋 Ver Matriz Detallada de Pronóstico Numérico Hora a Hora (72h)"):
             df_fc_tabla = df_fc[['time', 'precipitation', 'temperature_2m', 'relative_humidity_2m', 'wind_speed_10m', 'wind_direction_10m']].copy()
-            df_fc_tabla.columns = ['Fecha / Hora', 'Lluvia (mm/h)', 'Temperatura (°C)', 'Humedad (%)', 'Viento (km/h)', 'Dir. Viento (°)']
+            df_fc_tabla['Viento (m/s)'] = (pd.to_numeric(df_fc_tabla['wind_speed_10m'], errors='coerce') / 3.6).round(2)
+            df_fc_tabla = df_fc_tabla[['time', 'precipitation', 'temperature_2m', 'relative_humidity_2m', 'Viento (m/s)', 'wind_speed_10m', 'wind_direction_10m']]
+            df_fc_tabla.columns = ['Fecha / Hora', 'Lluvia (mm/h)', 'Temperatura (°C)', 'Humedad (%)', 'Viento (m/s)', 'Viento (km/h)', 'Dir. Viento (°)']
             st.dataframe(df_fc_tabla, use_container_width=True, hide_index=True)
+            st.caption(f"🌧️ Sumatoria lluvia prevista 72h: **{lluvia_72h:.1f} mm** | 💨 Ráfaga máxima prevista: **{v_max_fc / 3.6:.2f} m/s ({v_max_fc:.1f} km/h)**")
     # ------------------------------------------------------------
     # SECCIÓN: INTERVENTORÍA EX-POST DE COINCIDENCIA SATELITAL VS PLUVIÓMETRO
     # ------------------------------------------------------------
@@ -9583,7 +9778,11 @@ with tab_series:
                 c_ini_p = float(df_enr_hist['cota_embalse_msnm'].iloc[0])
                 c_fin_p = float(df_enr_hist['cota_embalse_msnm'].iloc[-1])
                 var_lamina_cm = (c_fin_p - c_ini_p) * 100.0
-                q_crc_medio_ls = float(df_enr_hist['caudal_medio_bosconia_ls'].mean()) if 'caudal_medio_bosconia_ls' in df_enr_hist.columns else 25.0
+                q_crc_medio_ls = (
+                    float(df_enr_hist['caudal_medio_bosconia_ls'].mean())
+                    if 'caudal_medio_bosconia_ls' in df_enr_hist.columns
+                    else float(globals().get('q_salida_crc_actual', 0.0) or 0.0)
+                )
                 q_reb_medio_ls = float(df_enr_hist['caudal_rebose_ls'].mean()) if 'caudal_rebose_ls' in df_enr_hist.columns else 0.0
                 q_afl_medio_ls = float(df_enr_hist['caudal_afluentes_ls'].mean()) if 'caudal_afluentes_ls' in df_enr_hist.columns else 0.0
                 q_sal_tot_medio_ls = float(df_enr_hist['caudal_salidas_totales_ls'].mean()) if 'caudal_salidas_totales_ls' in df_enr_hist.columns else (q_crc_medio_ls + q_reb_medio_ls + 51.0)
@@ -9709,6 +9908,8 @@ with tab_series:
                             'wind_speed_10m': 'velocidad_viento',
                             'wind_direction_10m': 'direccion_viento'
                         }, inplace=True)
+                        # Open-Meteo retorna viento en km/h; convertir a m/s para homogeneidad con BigQuery/SCADA
+                        df_virt_serie['velocidad_viento'] = (pd.to_numeric(df_virt_serie['velocidad_viento'], errors='coerce') / 3.6).round(2)
                         # Presión barométrica dinámica modulada por temperatura horaria + marea barométrica semidiurna tropical
                         horas_float = df_virt_serie['timestamp'].dt.hour + df_virt_serie['timestamp'].dt.minute / 60.0
                         marea_hpa = 1.15 * np.sin(2.0 * np.pi * (horas_float - 4.0) / 12.0)
@@ -9741,13 +9942,23 @@ with tab_series:
             else:
                 df_graficar = df_fisico_valido if not df_fisico_valido.empty else df_plot
                 sufijo_titulo = ""
+            lluvia_acum_ventana = float(pd.to_numeric(df_graficar.get('precipitacion', pd.Series(dtype=float)), errors='coerce').fillna(0.0).sum())
+            v_win_ms = pd.to_numeric(df_graficar.get('velocidad_viento', pd.Series(dtype=float)), errors='coerce').dropna()
+            ms_s1, ms_s2, ms_s3 = st.columns(3)
+            ms_s1.metric("🌧️ Lluvia Total Ventana (Sumatoria)", f"{lluvia_acum_ventana:.2f} mm", delta=f"{len(df_graficar)} registros", delta_color="off")
+            if not v_win_ms.empty:
+                ms_s2.metric("💨 Viento Promedio Ventana", f"{v_win_ms.mean():.2f} m/s", delta=f"{v_win_ms.mean() * 3.6:.2f} km/h", delta_color="off")
+                ms_s3.metric("🌪️ Viento Máximo Ventana", f"{v_win_ms.max():.2f} m/s", delta=f"{v_win_ms.max() * 3.6:.2f} km/h", delta_color="off")
+            else:
+                ms_s2.metric("💨 Viento Promedio Ventana", "N/A")
+                ms_s3.metric("🌪️ Viento Máximo Ventana", "N/A")
             col_g1, col_g2 = st.columns(2)
             with col_g1:
                 fig_t = px.line(df_graficar.sort_values('timestamp'), x='timestamp', y='temperatura', title=f'Temperatura (°C){sufijo_titulo}')
                 fig_t.update_layout(height=280, template='plotly_white')
                 st.plotly_chart(fig_t, use_container_width=True)
             with col_g2:
-                fig_p = px.bar(df_graficar.sort_values('timestamp'), x='timestamp', y='precipitacion', title=f'Precipitación (mm){sufijo_titulo}', color='precipitacion', color_continuous_scale='Blues')
+                fig_p = px.bar(df_graficar.sort_values('timestamp'), x='timestamp', y='precipitacion', title=f'Precipitación (mm) — Total: {lluvia_acum_ventana:.2f} mm{sufijo_titulo}', color='precipitacion', color_continuous_scale='Blues')
                 fig_p.update_layout(height=280, template='plotly_white')
                 st.plotly_chart(fig_p, use_container_width=True)
             if 'humedad' in df_graficar.columns:
@@ -9770,12 +9981,14 @@ with tab_series:
                 df_v = df_v.dropna(subset=['direccion_viento', 'velocidad_viento'])
                 df_v = df_v[(df_v['direccion_viento'] > 0) | (df_v['velocidad_viento'] > 0)]
                 if not df_v.empty:
-                    fig_rosa = px.bar_polar(df_v, r="velocidad_viento", theta="direccion_viento", color="velocidad_viento", color_continuous_scale='Viridis', title=f"Rosa de Vientos — {seleccion}{sufijo_titulo}")
+                    fig_rosa = px.bar_polar(df_v, r="velocidad_viento", theta="direccion_viento", color="velocidad_viento", color_continuous_scale='Viridis', labels={'velocidad_viento': 'Vel. (m/s)', 'direccion_viento': 'Dirección (°)'}, title=f"Rosa de Vientos (m/s) — {seleccion}{sufijo_titulo}")
                     fig_rosa.update_layout(height=400, template='plotly_white')
                     st.plotly_chart(fig_rosa, use_container_width=True)
+                    v_prom_ms = float(df_v['velocidad_viento'].mean())
+                    v_max_ms = float(df_v['velocidad_viento'].max())
                     cv1, cv2, cv3 = st.columns(3)
-                    with cv1: st.metric("💨 Vel. Promedio", f"{df_v['velocidad_viento'].mean():.1f} km/h")
-                    with cv2: st.metric("💨 Vel. Máxima", f"{df_v['velocidad_viento'].max():.1f} km/h")
+                    with cv1: st.metric("💨 Vel. Promedio", f"{v_prom_ms:.2f} m/s", delta=f"{v_prom_ms * 3.6:.2f} km/h", delta_color="off")
+                    with cv2: st.metric("💨 Vel. Máxima", f"{v_max_ms:.2f} m/s", delta=f"{v_max_ms * 3.6:.2f} km/h", delta_color="off")
                     with cv3:
                         m_dir = df_v['direccion_viento'].mode()
                         st.metric("🧭 Dir. Predominante", f"{m_dir.iloc[0]:.0f}°" if not m_dir.empty else "N/A")
@@ -9859,10 +10072,22 @@ with tab_series:
                 with st.expander("📋 Ver Matriz Hidrológica Enriquecida (Río Suratá — Majadas)"):
                     st.dataframe(df_p_sur, use_container_width=True)
             else:
-                with st.expander("📋 Ver Matriz de Datos"):
-                    st.dataframe(df_exp, use_container_width=True)
+                df_p = preparar_df_para_exportar(df_exp, seleccion)
+                lluvia_tot_desc = float(pd.to_numeric(df_p.get('Precipitacion_mm', pd.Series(dtype=float)), errors='coerce').fillna(0.0).sum())
+                v_ms_desc = pd.to_numeric(df_p.get('Velocidad_Viento_ms', pd.Series(dtype=float)), errors='coerce').dropna()
+                dm1, dm2, dm3 = st.columns(3)
+                dm1.metric("🌧️ Lluvia Total Período (Sumatoria)", f"{lluvia_tot_desc:.2f} mm")
+                if not v_ms_desc.empty:
+                    dm2.metric("💨 Viento Promedio", f"{v_ms_desc.mean():.2f} m/s", delta=f"{v_ms_desc.mean() * 3.6:.2f} km/h", delta_color="off")
+                    dm3.metric("🌪️ Viento Máximo", f"{v_ms_desc.max():.2f} m/s", delta=f"{v_ms_desc.max() * 3.6:.2f} km/h", delta_color="off")
+                else:
+                    dm2.metric("💨 Viento Promedio", "N/A")
+                    dm3.metric("🌪️ Viento Máximo", "N/A")
+                with st.expander("📋 Ver Matriz de Datos (Con Lluvia Acumulada y Viento en m/s y km/h)"):
+                    st.dataframe(df_p, use_container_width=True, hide_index=True)
             c_exp1, c_exp2 = st.columns(2)
-            df_p = preparar_df_para_exportar(df_exp, seleccion)
+            if seleccion in ("Embalse", "Surata"):
+                df_p = preparar_df_para_exportar(df_exp, seleccion)
             csv_bytes = df_p.to_csv(index=False).encode('utf-8-sig')
             with c_exp1:
                 try:
@@ -10002,7 +10227,7 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
                 if sv and t_med is None:
                     lineas_est.append(
                         f"- **{nombre_e}** *(Sensor Virtual Satelital activo)*: Temp estimada `{sv['temperatura']} °C` | "
-                        f"HR `{sv['humedad']}%` | Viento `{sv['velocidad_viento']} km/h ({sv['direccion_viento']:.0f}°)` | "
+                        f"HR `{sv['humedad']}%` | Viento `{sv['velocidad_viento']:.2f} m/s ({sv['velocidad_viento'] * 3.6:.1f} km/h • {sv['direccion_viento']:.0f}°)` | "
                         f"Lluvia satelital actual `{sv['precipitacion']} mm/h`"
                     )
                     continue
@@ -10013,7 +10238,7 @@ def responder_consulta_ia_bigquery_directo(pregunta: str) -> str:
             p_med = r_e.get('pres_media') or 0.0
             lineas_est.append(
                 f"- **{nombre_e}**: Lluvia acumulada = **`{ll_t:.1f} mm`** | Temp = `{t_med:.1f} °C` "
-                f"(mín `{t_min:.1f}°C` / máx `{t_max:.1f}°C`) | Ráfaga máx = `{v_max:.1f} km/h` | Presión = `{p_med:.1f} hPa`"
+                f"(mín `{t_min:.1f}°C` / máx `{t_max:.1f}°C`) | Ráfaga máx = `{v_max:.2f} m/s ({v_max * 3.6:.1f} km/h)` | Presión = `{p_med:.1f} hPa`"
             )
         estado_rebose_txt = (
             f"En vertimiento activo (`+{margen_cm:.1f} cm` sobre cresta de 885.75 msnm, caudal aproximado `{hid_ia['q_rebose_ls']:,.0f} L/s` [en calibración])"
