@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from pytz import timezone
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io as pio
 from plotly.subplots import make_subplots
 from io import BytesIO
 import openpyxl
@@ -609,6 +610,254 @@ estilo_meteocons_sel = st.sidebar.radio(
     help="Iconos meteorológicos vectoriales animados basmilius/meteocons (MIT)."
 )
 METEOCONS_ESTILO_ACTIVO = "line" if "Line" in estilo_meteocons_sel else "fill"
+
+# ============================================================
+# TEMA GLOBAL DUAL: SCADA DARK INTEGRAL (LUCIDE + METEOCONS) VS. PORTAL 110 AÑOS
+# ============================================================
+PLOTLY_TEMPLATE_ACTIVO = "plotly_white" if es_110 else "plotly_dark"
+if not es_110:
+    try:
+        pio.templates["plotly_dark"].layout.update(
+            paper_bgcolor="rgba(8, 23, 38, 0.96)",
+            plot_bgcolor="rgba(6, 18, 30, 0.92)",
+            font=dict(color="#E2E8F0", family="Inter, sans-serif"),
+            title=dict(font=dict(color="#F8FAFC", size=14)),
+            xaxis=dict(gridcolor="rgba(148, 163, 184, 0.14)", zerolinecolor="rgba(148, 163, 184, 0.22)", tickfont=dict(color="#CBD5E1")),
+            yaxis=dict(gridcolor="rgba(148, 163, 184, 0.14)", zerolinecolor="rgba(148, 163, 184, 0.22)", tickfont=dict(color="#CBD5E1")),
+            legend=dict(bgcolor="rgba(6, 18, 30, 0.65)", bordercolor="rgba(148, 163, 184, 0.18)", borderwidth=1, font=dict(color="#E2E8F0")),
+            colorway=["#38BDF8", "#2DD4BF", "#FBBF24", "#A78BFA", "#FB7185", "#34D399"],
+        )
+        pio.templates.default = "plotly_dark"
+    except Exception:
+        pio.templates.default = "plotly_dark"
+else:
+    pio.templates.default = "plotly_white"
+
+if es_110:
+    _css_tema_global = """
+    <style>
+        :root {
+            --mimat-card-bg: rgba(0, 80, 115, 0.06);
+            --mimat-card-border: rgba(0, 80, 115, 0.22);
+            --mimat-formula-bg: rgba(255, 255, 255, 0.85);
+            --mimat-formula-border: #cce0eb;
+            --mimat-title: #005073;
+            --mimat-accent: #0284C7;
+            --mimat-text: #1E293B;
+            --mimat-muted: #475569;
+            --mimat-purple-title: #6A1B9A;
+            --mimat-badge-bg: rgba(0, 80, 115, 0.14);
+            --mimat-badge-color: #005073;
+            --mimat-badge-border: #005073;
+            --mimat-table-bg: #FFFFFF;
+            --mimat-table-head: #EBF4FA;
+            --mimat-table-sub: #F0F4F8;
+            --mimat-warn-bg: #FFF8F0;
+            --mimat-warn-border: #FFD0A8;
+        }
+    </style>
+    """
+else:
+    _css_tema_global = """
+    <style>
+        :root {
+            --mimat-card-bg: linear-gradient(145deg, rgba(9, 25, 41, 0.94), rgba(13, 33, 53, 0.96));
+            --mimat-card-border: rgba(148, 163, 184, 0.20);
+            --mimat-formula-bg: rgba(4, 14, 24, 0.88);
+            --mimat-formula-border: rgba(56, 189, 248, 0.30);
+            --mimat-title: #38BDF8;
+            --mimat-accent: #2DD4BF;
+            --mimat-text: #E2E8F0;
+            --mimat-muted: #94A3B8;
+            --mimat-purple-title: #C4B5FD;
+            --mimat-badge-bg: rgba(45, 212, 191, 0.14);
+            --mimat-badge-color: #5EEAD4;
+            --mimat-badge-border: rgba(45, 212, 191, 0.45);
+            --mimat-table-bg: #081726;
+            --mimat-table-head: #0D2338;
+            --mimat-table-sub: #0B1D30;
+            --mimat-warn-bg: rgba(124, 45, 18, 0.32);
+            --mimat-warn-border: rgba(251, 146, 60, 0.45);
+        }
+        /* Lienzo global SCADA Dark (extremo a extremo) */
+        html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+            background: linear-gradient(180deg, #061320 0%, #081828 50%, #05111D 100%) !important;
+            color: #E2E8F0 !important;
+        }
+        header[data-testid="stHeader"] {
+            background: rgba(6, 19, 32, 0.90) !important;
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid rgba(56, 189, 248, 0.12);
+        }
+        /* Barra lateral SCADA Dark */
+        [data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #061423 0%, #081A2C 100%) !important;
+            border-right: 1px solid rgba(56, 189, 248, 0.16) !important;
+        }
+        [data-testid="stSidebar"] p,
+        [data-testid="stSidebar"] label,
+        [data-testid="stSidebar"] span,
+        [data-testid="stSidebar"] div[data-testid="stMarkdownContainer"],
+        [data-testid="stSidebar"] h1,
+        [data-testid="stSidebar"] h2,
+        [data-testid="stSidebar"] h3 {
+            color: #E2E8F0 !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+            color: #94A3B8 !important;
+        }
+        /* Protección absoluta del logo oficial amb 4.0 (extremo superior izquierdo) */
+        .amb-logo-frame {
+            background: linear-gradient(180deg, #FFFFFF 0%, #F0F9FF 100%) !important;
+            border: 1.5px solid rgba(56, 189, 248, 0.45) !important;
+            box-shadow: 0 8px 22px rgba(0, 119, 182, 0.28) !important;
+        }
+        .amb-logo-frame div,
+        .amb-logo-frame span {
+            color: #005073 !important;
+        }
+        /* Tipografía global */
+        [data-testid="stMain"] h1,
+        [data-testid="stMain"] h2,
+        [data-testid="stMain"] h3,
+        [data-testid="stMain"] h4 {
+            color: #F1F5F9 !important;
+        }
+        [data-testid="stMain"] p,
+        [data-testid="stMain"] li,
+        [data-testid="stMain"] label {
+            color: #E2E8F0 !important;
+        }
+        [data-testid="stCaptionContainer"],
+        [data-testid="stCaptionContainer"] p {
+            color: #94A3B8 !important;
+        }
+        [data-testid="stAppViewContainer"] code {
+            background: rgba(56, 189, 248, 0.14) !important;
+            color: #7DD3FC !important;
+            border: 1px solid rgba(56, 189, 248, 0.22);
+            border-radius: 5px;
+            padding: 1px 5px;
+        }
+        [data-testid="stAppViewContainer"] hr {
+            border-color: rgba(148, 163, 184, 0.18) !important;
+        }
+        /* Todas las tarjetas st.metric */
+        [data-testid="stMetric"] {
+            background: linear-gradient(145deg, #091B2C 0%, #0D2338 100%) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            border-radius: 12px !important;
+            padding: 13px 15px !important;
+            box-shadow: 0 5px 16px rgba(0, 0, 0, 0.24) !important;
+            font-variant-numeric: tabular-nums;
+        }
+        [data-testid="stMetricLabel"],
+        [data-testid="stMetricLabel"] p {
+            color: #94A3B8 !important;
+        }
+        [data-testid="stMetricValue"],
+        [data-testid="stMetricValue"] div {
+            color: #F8FAFC !important;
+        }
+        /* Pestañas principales y secundarias */
+        div[data-testid="stTabs"] [data-baseweb="tab-list"] {
+            background: rgba(7, 20, 34, 0.90) !important;
+            border: 1px solid rgba(148, 163, 184, 0.16) !important;
+            border-radius: 12px !important;
+            padding: 4px !important;
+            gap: 4px !important;
+        }
+        div[data-testid="stTabs"] button[data-baseweb="tab"] {
+            color: #94A3B8 !important;
+            border-radius: 8px !important;
+            background: transparent !important;
+        }
+        div[data-testid="stTabs"] button[data-baseweb="tab"]:hover {
+            color: #E2E8F0 !important;
+            background: rgba(148, 163, 184, 0.08) !important;
+        }
+        div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+            color: #F8FAFC !important;
+            background: rgba(14, 36, 57, 0.95) !important;
+            border-bottom: 2px solid #2DD4BF !important;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+        }
+        /* Expanders */
+        [data-testid="stExpander"] {
+            background: linear-gradient(145deg, #081828 0%, #0B1F33 100%) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            border-radius: 12px !important;
+        }
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary p,
+        [data-testid="stExpander"] summary span {
+            color: #F1F5F9 !important;
+        }
+        [data-testid="stExpanderDetails"] {
+            border-top: 1px solid rgba(148, 163, 184, 0.12) !important;
+        }
+        /* Controles interactivos */
+        [data-baseweb="select"] > div,
+        [data-baseweb="input"] > div,
+        [data-baseweb="textarea"] textarea,
+        [data-baseweb="popover"],
+        [role="listbox"] {
+            background-color: #091B2C !important;
+            border-color: rgba(148, 163, 184, 0.25) !important;
+            color: #F1F5F9 !important;
+        }
+        [role="option"] {
+            background-color: #091B2C !important;
+            color: #E2E8F0 !important;
+        }
+        [role="option"]:hover,
+        [role="option"][aria-selected="true"] {
+            background-color: #12314D !important;
+            color: #5EEAD4 !important;
+        }
+        [data-testid="stRadio"] > div {
+            color: #E2E8F0 !important;
+        }
+        [data-testid="stButton"] button,
+        [data-testid="stDownloadButton"] button {
+            background: linear-gradient(145deg, #0D253B 0%, #102D47 100%) !important;
+            border: 1px solid rgba(56, 189, 248, 0.35) !important;
+            color: #F1F5F9 !important;
+            border-radius: 10px !important;
+        }
+        [data-testid="stButton"] button:hover,
+        [data-testid="stDownloadButton"] button:hover {
+            border-color: #2DD4BF !important;
+            color: #5EEAD4 !important;
+        }
+        /* Gráficas, tablas, chat y alertas */
+        [data-testid="stPlotlyChart"] {
+            background: rgba(8, 23, 38, 0.90) !important;
+            border: 1px solid rgba(148, 163, 184, 0.16) !important;
+            border-radius: 12px !important;
+            padding: 6px !important;
+        }
+        [data-testid="stDataFrame"] {
+            border: 1px solid rgba(148, 163, 184, 0.20) !important;
+            border-radius: 10px !important;
+            overflow: hidden;
+        }
+        [data-testid="stChatMessage"] {
+            background: rgba(9, 25, 41, 0.90) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            border-radius: 12px !important;
+        }
+        [data-testid="stAlert"] {
+            border-radius: 10px !important;
+            border: 1px solid rgba(148, 163, 184, 0.22) !important;
+        }
+        [data-testid="stAlert"] p,
+        [data-testid="stAlert"] span {
+            color: #F1F5F9 !important;
+        }
+    </style>
+    """
+st.markdown(_css_tema_global, unsafe_allow_html=True)
 
 # ============================================================
 # CONTROL DE AUTO-REFRESCO AUTOMATICO EN VIVO
@@ -3914,7 +4163,7 @@ def analizar_vector_viento_mariana():
             estado_vector = "REGIMEN_CONVECTIVO"
             factor_peso = 1.0
             desc_vector = f"🌬️ <strong>Vector Viento en Calma/Convectivo:</strong> <code>{dir_v:.0f}° ({vel_v:.2f} m/s | {vel_v * 3.6:.1f} km/h)</code>.<br>Derrame orográfico natural por gravedad desde la cresta de cumbre (2,436 msnm) hacia la vaguada receptora del Nacimiento de Golondrinas (2,163 msnm). Factor de entrega: <strong>1.00x (15% base)</strong>."
-            badge_html = f"<span class='badge-status' style='background: rgba(0,80,115,0.15); color: #005073; border: 1px solid #005073;'>🌬️ RÉGIMEN OROGRÁFICO ESTÁNDAR</span>{tag_virtual}"
+            badge_html = f"<span class='badge-status' style='background: var(--mimat-badge-bg); color: var(--mimat-badge-color); border: 1px solid var(--mimat-badge-border);'>🌬️ RÉGIMEN OROGRÁFICO ESTÁNDAR</span>{tag_virtual}"
         return {
             "dir": dir_v,
             "vel": vel_v,
@@ -3931,7 +4180,7 @@ def analizar_vector_viento_mariana():
         "estado": "REGIMEN_CONVECTIVO",
         "factor_peso": 1.0,
         "descripcion": "🌬️ Régimen orográfico estándar de alta montaña.",
-        "badge": "<span class='badge-status' style='background: rgba(0,80,115,0.15); color: #005073; border: 1px solid #005073;'>🌬️ RÉGIMEN OROGRÁFICO ESTÁNDAR</span>"
+        "badge": "<span class='badge-status' style='background: var(--mimat-badge-bg); color: var(--mimat-badge-color); border: 1px solid var(--mimat-badge-border);'>🌬️ RÉGIMEN OROGRÁFICO ESTÁNDAR</span>"
     }
 def calcular_atribucion_cuenca_tona(df_cuenca, q_afluente_ls):
     registros = []
@@ -4102,14 +4351,14 @@ def mostrar_ficha_geografica_estacion(nombre_estacion):
                 '</div>'
             )
         st.markdown(
-            f'<div style="background: rgba(0,80,115,0.05); padding: 14px 18px; border-radius: 10px; border-left: 5px solid {meta["color"]}; font-size: 13px; line-height: 1.6;">'
+            f'<div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 14px 18px; border-radius: 10px; border-left: 5px solid {meta["color"]}; font-size: 13px; line-height: 1.6; color: var(--mimat-text);">'
             f'<strong>🏞️ Cuenca Hidrológica:</strong> {meta["cuenca_principal"]}<br>'
-            f'<strong>🏢 Subsistema / PTAP Abastecida:</strong> <span style="color: #005073; font-weight: 700;">{meta["subsistema_abastecimiento"]}</span><br>'
+            f'<strong>🏢 Subsistema / PTAP Abastecida:</strong> <span style="color: var(--mimat-title); font-weight: 700;">{meta["subsistema_abastecimiento"]}</span><br>'
             f'<strong>🏔️ Altitud Oficial:</strong> <strong>{meta["altitud_msnm"]:,.2f} msnm</strong><br>'
             f'<strong>📍 Coordenadas Sexagesimales (DMS):</strong> <code>{meta["dms"]}</code><br>'
             f'<strong>🌐 Coordenadas Decimales:</strong> <code>{meta["lat"]:.6f}°N, {meta["lon"]:.6f}°W</code><br>'
             f'<strong>📡 Instrumentación Operativa:</strong> {meta["tipo_sensor"]}<br>'
-            f'<div style="margin-top: 8px; padding-top: 6px; border-top: 1px dashed rgba(0,80,115,0.2); font-style: italic; color: #444;">'
+            f'<div style="margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--mimat-card-border); font-style: italic; color: var(--mimat-muted);">'
             f'{meta["descripcion"]}'
             f'</div>'
             f'{bloque_distancias_extra}'
@@ -4235,10 +4484,10 @@ def renderizar_modulo_pronostico_horario_estacion(nombre_estacion, df_actual_row
     else:
         txt_terreno = "📡 Telemetría en proceso de adquisición"
     txt_paralelo_html = (
-        f'<div style="background: rgba(0,80,115,0.06); padding: 12px 18px; border-radius: 10px; border-left: 5px solid #005073; margin: 8px 0 14px 0; font-size: 13px; line-height: 1.7;">'
+        f'<div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 12px 18px; border-radius: 10px; border-left: 5px solid var(--mimat-accent); margin: 8px 0 14px 0; font-size: 13px; line-height: 1.7; color: var(--mimat-text);">'
         f'<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">'
-        f'<strong style="color: #005073; font-size: 13.5px;">⚖️ PARALELO METEOROLÓGICO EN VIVO: MEDICIÓN EN SUELO VS. ESTIMACIÓN SATELITAL</strong>'
-        f'<span class="badge-status" style="background: rgba(0,80,115,0.15); color: #005073; border: 1px solid #005073;">AUTOMATIZACIÓN PYTHON (API + BIGQUERY)</span>'
+        f'<strong style="color: var(--mimat-title); font-size: 13.5px;">⚖️ PARALELO METEOROLÓGICO EN VIVO: MEDICIÓN EN SUELO VS. ESTIMACIÓN SATELITAL</strong>'
+        f'<span class="badge-status" style="background: var(--mimat-badge-bg); color: var(--mimat-badge-color); border: 1px solid var(--mimat-badge-border);">AUTOMATIZACIÓN PYTHON (API + BIGQUERY)</span>'
         f'</div>'
         f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">• <strong>📡 Telemetría en Suelo (Estación Física amb):</strong> {txt_terreno}</div>'
         f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px;">• <strong>🛰️ Satélite / Modelo Numérico (Open-Meteo):</strong> {meteocon_img(mc_sat_act, size=32, alt=desc_sat_act)} <strong>{desc_sat_act}</strong> | Temp Prevista: <strong>{t_sat_act:.1f}°C</strong> | Lluvia: <strong>{p_sat_act:.1f} mm/h</strong> | Probabilidad de Lluvia: <strong>{prob_sat_act}%</strong></div>'
@@ -4315,7 +4564,7 @@ def renderizar_modulo_pronostico_horario_estacion(nombre_estacion, df_actual_row
     )
     fig_comb.update_layout(
         title=f"📈 Evolución Horaria de Lluvia (mm/h) & Temperatura (°C) — {meta['nombre_completo']} (Próximas {ventana_h} Horas)",
-        template='plotly_white',
+        template=PLOTLY_TEMPLATE_ACTIVO,
         height=280,
         margin=dict(t=40, b=10, l=10, r=10),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
@@ -4334,16 +4583,16 @@ def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
     color_border = "#00CC96" if res["estado"] == "LLUVIA ACTIVA" else "#005073"
     icono = "🌧️" if res["estado"] == "LLUVIA ACTIVA" else "☀️"
     st.markdown(f"""
-    <div style="background: rgba(0,80,115,0.06); padding: 14px 18px; border-radius: 10px; border-left: 5px solid {color_border}; margin-bottom: 12px; font-size: 13.5px; line-height: 1.5;">
+    <div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 14px 18px; border-radius: 10px; border-left: 5px solid {color_border}; margin-bottom: 12px; font-size: 13.5px; line-height: 1.5; color: var(--mimat-text);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap;">
-            <strong style="color: #005073; font-size: 14px;">{icono} DIAGNÓSTICO INTELIGENTE DE RECARGA DE CUENCA:</strong>
-            <span class="badge-status" style="background: rgba(0,80,115,0.15); color: #005073; border: 1px solid #005073;">ESTADO: {res['estado']}</span>
+            <strong style="color: var(--mimat-title); font-size: 14px;">{icono} DIAGNÓSTICO INTELIGENTE DE RECARGA DE CUENCA:</strong>
+            <span class="badge-status" style="background: var(--mimat-badge-bg); color: var(--mimat-badge-color); border: 1px solid var(--mimat-badge-border);">ESTADO: {res['estado']}</span>
         </div>
         {res['diagnostico']}
     </div>
-    <div style="background: rgba(171,99,250,0.06); padding: 12px 16px; border-radius: 10px; border-left: 5px solid #AB63FA; margin-bottom: 15px; font-size: 13px; line-height: 1.5;">
+    <div style="background: var(--mimat-card-bg); border: 1px solid rgba(171,99,250,0.32); padding: 12px 16px; border-radius: 10px; border-left: 5px solid #AB63FA; margin-bottom: 15px; font-size: 13px; line-height: 1.5; color: var(--mimat-text);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; flex-wrap: wrap;">
-            <strong style="color: #6A1B9A; font-size: 13.5px;">🧭 VECTORIZACIÓN DE VIENTO EN VIVO (LA MARIANA 2,436 m ➔ NACIMIENTO GOLONDRINAS):</strong>
+            <strong style="color: var(--mimat-purple-title); font-size: 13.5px;">🧭 VECTORIZACIÓN DE VIENTO EN VIVO (LA MARIANA 2,436 m ➔ NACIMIENTO GOLONDRINAS):</strong>
             {vec_viento['badge']}
         </div>
         {vec_viento['descripcion']}
@@ -4361,7 +4610,7 @@ def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
             color_discrete_map={row['id_estacion']: row['color'] for _, row in df_atrib.iterrows()}
         )
         fig_donut.update_traces(textposition='inside', textinfo='percent+label')
-        fig_donut.update_layout(height=300, template='plotly_white', margin=dict(t=40, b=10, l=10, r=10))
+        fig_donut.update_layout(height=300, template=PLOTLY_TEMPLATE_ACTIVO, margin=dict(t=40, b=10, l=10, r=10))
         st.plotly_chart(fig_donut, use_container_width=True)
     with col_g2:
         df_atrib['etiqueta_lluvia'] = df_atrib.apply(
@@ -4378,7 +4627,7 @@ def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
             text='etiqueta_lluvia'
         )
         fig_bar.update_traces(texttemplate='%{text}', textposition='outside', cliponaxis=False)
-        fig_bar.update_layout(height=300, template='plotly_white', xaxis_title="Estación Meteorológica", yaxis_title="Lluvia Acumulada (mm)", showlegend=False, margin=dict(t=40, b=10, l=10, r=10))
+        fig_bar.update_layout(height=300, template=PLOTLY_TEMPLATE_ACTIVO, xaxis_title="Estación Meteorológica", yaxis_title="Lluvia Acumulada (mm)", showlegend=False, margin=dict(t=40, b=10, l=10, r=10))
         st.plotly_chart(fig_bar, use_container_width=True)
     st.markdown("#### 📋 Matriz Hidrológica de Cuenca Tona & Tiempos de Tránsito (Lag Time):")
     df_tabla = df_atrib[['id_estacion', 'nombre', 'zona', 'microcuencas', 'subsistema', 'precipitacion_mm', 'es_estimado_ia', 'lag_horas', 'porcentaje_atribucion', 'caudal_estimado_ls']].copy()
@@ -4539,20 +4788,20 @@ es_grupo_estacion_fisica = st.session_state.grupo_seleccionado in [
 ]
 if es_grupo_estacion_fisica:
     badge_naturaleza_grupo = (
-        '<span style="background: rgba(16,185,129,0.14); color: #065F46; border: 1px solid #10B981; '
-        'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;">'
-        f'{lucide_svg("radio", size=13, color="#065F46")} ESTACIÓN FÍSICA CON TELEMETRÍA EN BIGQUERY (SCADA / IDEAM)</span>'
+        '<span style="background: rgba(16,185,129,0.18); color: #10B981; border: 1px solid #10B981; '
+        'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">'
+        f'{lucide_svg("radio", size=13, color="#10B981")} ESTACIÓN FÍSICA CON TELEMETRÍA EN BIGQUERY (SCADA / IDEAM)</span>'
     )
 else:
     badge_naturaleza_grupo = (
-        '<span style="background: rgba(2,132,199,0.14); color: #075985; border: 1px solid #0284C7; '
+        '<span style="background: rgba(56,189,248,0.18); color: #38BDF8; border: 1px solid #38BDF8; '
         'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">'
-        f'{lucide_svg("map-pin", size=13, color="#075985")} LOCACIÓN OPERATIVA (PRONÓSTICO SATELITAL DEDICADO & CENTINELAS)</span>'
+        f'{lucide_svg("map-pin", size=13, color="#38BDF8")} LOCACIÓN OPERATIVA (PRONÓSTICO SATELITAL DEDICADO & CENTINELAS)</span>'
     )
 
 st.markdown(f"""
-<div style="background: rgba(0,80,115,0.08); padding: 8px 14px; border-radius: 10px; margin-bottom: 8px; border-left: 5px solid #005073; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-    <span style="font-weight: 700; color: #005073; font-size: 14px; display: inline-flex; align-items: center; gap: 6px;">{lucide_svg("compass", size=16, color="#005073")} 1. DESPLIEGUE EL GRUPO Y SELECCIONE EL PUNTO (ESTACIONES FÍSICAS SEPARADAS DE LOCACIONES OPERATIVAS):</span>
+<div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 8px 14px; border-radius: 10px; margin-bottom: 8px; border-left: 5px solid var(--mimat-accent); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+    <span style="font-weight: 700; color: var(--mimat-title); font-size: 14px; display: inline-flex; align-items: center; gap: 6px;">{lucide_svg("compass", size=16, color="var(--mimat-title)")} 1. DESPLIEGUE EL GRUPO Y SELECCIONE EL PUNTO (ESTACIONES FÍSICAS SEPARADAS DE LOCACIONES OPERATIVAS):</span>
     {badge_naturaleza_grupo}
 </div>
 """, unsafe_allow_html=True)
@@ -4576,7 +4825,7 @@ with col_info_grupo_top:
         "🏭 Plantas de Tratamiento (PTAPs)": "Mostrando únicamente las <strong>5 locaciones de Plantas de Tratamiento (PTAPs)</strong> del sistema metropolitano."
     }.get(st.session_state.grupo_seleccionado, "")
     st.markdown(
-        f'<div style="background: rgba(15,23,42,0.04); border: 1px dashed rgba(0,80,115,0.35); border-radius: 8px; padding: 10px 12px; margin-top: 4px; font-size: 12.5px; color: #1E293B;">'
+        f'<div style="background: var(--mimat-card-bg); border: 1px dashed var(--mimat-card-border); border-radius: 8px; padding: 10px 12px; margin-top: 4px; font-size: 12.5px; color: var(--mimat-text);">'
         f'🔎 {desc_conteo_grupo}</div>',
         unsafe_allow_html=True
     )
@@ -5570,7 +5819,7 @@ def create_edv_profile(df, fecha_sel=None, titulo="Perfil de Deformaciones"):
     fig.add_trace(go.Scatter(x=df_f['asiento'], y=df_f['anillo'], mode='lines+markers', name=f'Perfil {fecha_sel.strftime("%d/%m/%Y")}', line=dict(color='#FF4B4B', width=3), marker=dict(size=10, color='#FF4B4B')))
     fig.add_vline(x=0, line_dash="dash", line_color="gray", line_width=1)
     fig.add_hline(y=0, line_dash="dash", line_color="green", line_width=2, annotation_text="FONDO")
-    fig.update_layout(title=f'{titulo} - {fecha_sel.strftime("%d/%m/%Y")}', xaxis_title='Asiento (cm)', yaxis_title='Anillo', template='plotly_white', height=420)
+    fig.update_layout(title=f'{titulo} - {fecha_sel.strftime("%d/%m/%Y")}', xaxis_title='Asiento (cm)', yaxis_title='Anillo', template=PLOTLY_TEMPLATE_ACTIVO, height=420)
     return fig
 def mostrar_seccion_edv():
     st.markdown("---")
@@ -7766,11 +8015,11 @@ def render_eventos_significativos_estadisticas():
                 texto_res_activo = res_obj["parrafo_ejecutivo"]
                 texto_res_html = res_obj.get("parrafo_ejecutivo_html", texto_res_activo)
                 st.markdown(f"""
-                <div style="background-color: #FFFFFF; border: 1.5px solid #93C5FD; border-left: 6px solid #005073; border-radius: 10px; margin: 8px 0 12px 0; box-shadow: 0 2px 8px rgba(0, 59, 92, 0.08); overflow: hidden;">
-                    <div style="background-color: #EBF4FA; padding: 10px 18px; border-bottom: 1px solid #BAE6FD; font-weight: 800; color: #003B5C; font-size: 15.5px;">
+                <div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); border-left: 6px solid var(--mimat-accent); border-radius: 10px; margin: 8px 0 12px 0; box-shadow: 0 2px 8px rgba(0, 59, 92, 0.14); overflow: hidden;">
+                    <div style="background: var(--mimat-table-head); padding: 10px 18px; border-bottom: 1px solid var(--mimat-card-border); font-weight: 800; color: var(--mimat-title); font-size: 15.5px;">
                         📌 Síntesis Narrativa Oficial — {res_obj['etiqueta_periodo']}
                     </div>
-                    <div style="padding: 16px 20px; color: #0F172A; font-size: 14.5px; line-height: 1.72; text-align: justify;">
+                    <div style="padding: 16px 20px; color: var(--mimat-text); font-size: 14.5px; line-height: 1.72; text-align: justify;">
                         {texto_res_html}
                     </div>
                 </div>
@@ -9281,9 +9530,9 @@ with tab_situacion:
                 else:
                     txt_variacion_bal = "<li><strong>Variación Neta de Almacenamiento (ΔV/Δt):</strong> El embalse está en <strong>RÉGIMEN DE EQUILIBRIO DINÁMICO</strong> (entradas iguales a salidas). Autonomía proyectada: <strong>Indefinida</strong>.</li>"
                 st.markdown(f"""
-                <div style="background: rgba(0,80,115,0.06); padding: 14px 18px; border-radius: 8px; border-left: 4px solid #005073; margin-top: 10px; font-size: 13px; line-height: 1.5;">
-                    <strong style="color: #005073; font-size: 14px;">⚖️ Principio Físico: Balance de Masas & Continuidad Hidráulica</strong><br>
-                    <div style="margin-top: 6px; font-family: monospace; background: rgba(255,255,255,0.7); padding: 6px 10px; border-radius: 4px; border: 1px solid #cce0eb;">
+                <div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 14px 18px; border-radius: 10px; border-left: 4px solid var(--mimat-accent); margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--mimat-text);">
+                    <strong style="color: var(--mimat-title); font-size: 14px;">⚖️ Principio Físico: Balance de Masas & Continuidad Hidráulica</strong><br>
+                    <div style="margin-top: 6px; font-family: monospace; background: var(--mimat-formula-bg); color: var(--mimat-text); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--mimat-formula-border);">
                         <strong>Egresos_Totales (~{q_egresos_totales_ls:,.0f} L/s)</strong> = <strong>CRC_Bosconia ({q_salida_crc_actual:,.1f} L/s)</strong> + <strong>Filtraciones_Presa (~51 L/s)</strong> + <strong>Rebose_MG ({hidro['q_rebose_ls']:,.0f} L/s)</strong> | <strong>Tasa_Neta: {bal['q_neto_ls']:.0f} L/s</strong> | <strong>∑ Q_Afluentes_Cuenca_Tona (~{q_afluente_calc_ls:,.0f} L/s)</strong>
                     </div>
                     <div style="margin-top: 8px;">
@@ -9576,9 +9825,9 @@ with tab_situacion:
             )
             # 4. Tarjeta de Arquitectura del Triángulo Hidráulico (Confluencia Puente Tona -> Majadas -> Toma Bosconia)
             st.markdown(f"""
-            <div style="background: rgba(0,80,115,0.06); padding: 15px 18px; border-radius: 10px; border-left: 5px solid #008080; margin-top: 10px; font-size: 13px; line-height: 1.6;">
-                <strong style="color: #005073; font-size: 14.5px;">📐 Arquitectura Hidrológica del Primer Caudal Confiable: Eje Confluencia Puente Tona ➔ Majadas ➔ Toma Bosconia</strong><br>
-                <div style="margin-top: 6px; font-family: monospace; background: rgba(255,255,255,0.85); padding: 8px 12px; border-radius: 6px; border: 1px solid #cce0eb; font-size: 13px;">
+            <div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 15px 18px; border-radius: 10px; border-left: 5px solid var(--mimat-accent); margin-top: 10px; font-size: 13px; line-height: 1.6; color: var(--mimat-text);">
+                <strong style="color: var(--mimat-title); font-size: 14.5px;">📐 Arquitectura Hidrológica del Primer Caudal Confiable: Eje Confluencia Puente Tona ➔ Majadas ➔ Toma Bosconia</strong><br>
+                <div style="margin-top: 6px; font-family: monospace; background: var(--mimat-formula-bg); color: var(--mimat-text); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--mimat-formula-border); font-size: 13px;">
                     <strong>H_mira = H_IDEAM ({h_ideam_crudo_act:.2f} m) - 0.04 m = {h_m_act:.2f} m</strong> &nbsp;|&nbsp;
                     <strong>Q(m³/s) = 1.2455 × ({h_m_act:.2f} + 0.13)<sup>4.1635</sup> = {q_m3s_act:.3f} m³/s ({q_ls_act:,.0f} L/s)</strong>
                 </div>
@@ -9622,11 +9871,11 @@ with tab_situacion:
                             niv_maj_bosc = float(df_enr_sb.iloc[-1]["nivel_m_filtrado"])
                     q_total_bosc = q_maj_bosc + float(q_salida_crc_actual)
                     st.markdown(f"""
-                    <div class="alert-box alert-green" style="border-left: 5px solid #0284C7; background: rgba(2, 132, 199, 0.08); margin-bottom: 14px; display: flex; gap: 12px; align-items: flex-start;">
+                    <div class="alert-box alert-green" style="border-left: 5px solid #0284C7; background: var(--mimat-card-bg); margin-bottom: 14px; display: flex; gap: 12px; align-items: flex-start;">
                         <span style="font-size: 30px; line-height: 1;">🚰</span>
                         <div>
-                            <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Apoyada en Majadas + Válvula CRC (Pendiente Futuro Radar RQ-30)</strong><br>
-                            <span style="font-size: 13.5px; color: #1E293B;">
+                            <strong style="font-size: 16px; color: var(--mimat-title);">{meta_nodo['nombre_completo']} — Apoyada en Majadas + Válvula CRC (Pendiente Futuro Radar RQ-30)</strong><br>
+                            <span style="font-size: 13.5px; color: var(--mimat-text);">
                                 📍 <strong>Coordenadas Oficiales (Autor: Mag. Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
                                 🏔️ <strong>Elevación del Suelo:</strong> <strong>{meta_nodo['altitud_msnm']:,.2f} msnm</strong><br>
                                 🌊 <strong>Monitoreo Hidrométrico Actual:</strong> Apoyado en tiempo real en la estación limnimétrica <strong>Río Suratá — Majadas</strong> (<strong>{q_maj_bosc:,.0f} L/s</strong> | Mira: <strong>{niv_maj_bosc:.2f} m</strong>) + <strong>Válvula CRC Embalse Tona</strong> (<strong>{q_salida_crc_actual:,.0f} L/s</strong>) = <strong>{q_total_bosc:,.0f} L/s disponibles</strong> hacia <strong>{meta_nodo['ptap_destino']}</strong>. Más adelante se integrará un caudalímetro radar <strong>Sommer RQ-30</strong> dedicado en bocatoma.
@@ -9637,11 +9886,11 @@ with tab_situacion:
                 else:
                     alt_ref_nodo = float(meta_nodo.get("altitud_referencia_proyecto_msnm", meta_nodo["altitud_msnm"]))
                     st.markdown(f"""
-                    <div class="alert-box alert-yellow" style="border-left: 5px solid #0284C7; background: rgba(2, 132, 199, 0.08); margin-bottom: 14px; display: flex; gap: 12px; align-items: flex-start;">
+                    <div class="alert-box alert-yellow" style="border-left: 5px solid #0284C7; background: var(--mimat-card-bg); margin-bottom: 14px; display: flex; gap: 12px; align-items: flex-start;">
                         <span style="font-size: 30px; line-height: 1;">🚰</span>
                         <div>
-                            <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Predicciones Individuales & Hoja de Metadatos Activas</strong><br>
-                            <span style="font-size: 13.5px; color: #1E293B;">
+                            <strong style="font-size: 16px; color: var(--mimat-title);">{meta_nodo['nombre_completo']} — Predicciones Individuales & Hoja de Metadatos Activas</strong><br>
+                            <span style="font-size: 13.5px; color: var(--mimat-text);">
                                 📍 <strong>Coordenadas Oficiales (Autor: Mag. Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
                                 🏔️ <strong>Elevación del Suelo:</strong> <strong>{meta_nodo['altitud_msnm']:,.2f} msnm</strong> (Altitud ref.: {alt_ref_nodo:,.1f} msnm)<br>
                                 🔌 <strong>Estado de Telemetría Hidrométrica:</strong> <strong>{meta_nodo['estado_sensor']}</strong> (Abastece a: <strong>{meta_nodo['ptap_destino']}</strong> | Estación centinela aguas arriba: <strong>{meta_nodo['estacion_centinela']}</strong>). Mientras se conecta el sensor radar <strong>Sommer RQ-30</strong> y su batimetría de sección transversal, el nodo opera con <strong>predicción meteorológica horaria y multitemporal dedicada</strong> sobre sus coordenadas exactas.
@@ -9651,11 +9900,11 @@ with tab_situacion:
                     """, unsafe_allow_html=True)
             else:
                 st.markdown(f"""
-                <div class="alert-box alert-green" style="border-left: 5px solid {meta_nodo['color']}; background: rgba(0, 80, 115, 0.06); margin-bottom: 14px; display: flex; gap: 12px; align-items: flex-start;">
+                <div class="alert-box alert-green" style="border-left: 5px solid {meta_nodo['color']}; background: var(--mimat-card-bg); margin-bottom: 14px; display: flex; gap: 12px; align-items: flex-start;">
                     <span style="font-size: 30px; line-height: 1;">🏭</span>
                     <div>
-                        <strong style="font-size: 16px; color: #005073;">{meta_nodo['nombre_completo']} — Pronóstico Meteorológico Individual & Hoja de Datos Geodésica</strong><br>
-                        <span style="font-size: 13.5px; color: #1E293B;">
+                        <strong style="font-size: 16px; color: var(--mimat-title);">{meta_nodo['nombre_completo']} — Pronóstico Meteorológico Individual & Hoja de Datos Geodésica</strong><br>
+                        <span style="font-size: 13.5px; color: var(--mimat-text);">
                             📍 <strong>Coordenadas Oficiales (Autor: Mag. Ing. Edgar Mauricio Mora Rivera):</strong> <code>{meta_nodo['dms']}</code> &nbsp;|&nbsp;
                             🏔️ <strong>Elevación del Suelo:</strong> <strong>{meta_nodo['altitud_msnm']:,.2f} msnm</strong><br>
                             🚰 <strong>Cuenca & Captaciones Asociadas:</strong> {meta_nodo['captaciones_asociadas']} &nbsp;|&nbsp;
@@ -9716,7 +9965,7 @@ with tab_situacion:
                     <span style="font-size: 32px; line-height: 1;">🚨</span>
                     <div>
                         <strong style="color: #FF4B4B; font-size: 15px;">{salud['mensaje']}</strong><br>
-                        <div style="font-size: 13px; color: #222; margin-top: 4px; line-height: 1.5;">
+                        <div style="font-size: 13px; color: var(--mimat-text); margin-top: 4px; line-height: 1.5;">
                             <strong>📡 Diagnóstico del Sistema:</strong> {salud['diagnostico']}<br>
                             <strong>🛠️ Acción Técnica Recomendada:</strong> {salud['accion']}
                         </div>
@@ -9731,7 +9980,7 @@ with tab_situacion:
                             <strong style="color: #00805A; font-size: 13.5px;">🤖 SISTEMA INTELIGENTE RESILIENTE: Sensor Virtual Activo</strong>
                             <span class="badge-status" style="background: rgba(0,204,150,0.2); color: #00805A; border: 1px solid #00805A;">IMPUTACIÓN EN TIEMPO REAL</span>
                         </div>
-                        <div style="font-size: 12.5px; color: #333; margin-top: 4px;">
+                        <div style="font-size: 12.5px; color: var(--mimat-text); margin-top: 4px;">
                             Para mantener operativo el balance hidrológico de la cuenca y el vector de viento sin distorsiones, el sistema calcula estimaciones físicas continuas mediante <strong>{sensor_virt['origen']}</strong>.
                         </div>
                     </div>
@@ -9995,15 +10244,15 @@ with tab_embalse_2026:
         # TARJETA DESTACADA DE DÍAS RESTANTES (LO QUE VEN AL SIMULAR CAUDALES)
         st.markdown(
             f'<div style="margin: 10px 0 12px 0; display: flex; flex-direction: column; gap: 8px;">'
-            f'<div style="background: {bg_kpi_ia}; border: 2px solid {borde_kpi_ia}; border-left: 7px solid {borde_kpi_ia}; border-radius: 10px; padding: 12px 15px; box-shadow: 0 3px 10px rgba(0,0,0,0.08);">'
-            f'<div style="font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: {color_txt_kpi_ia};">🧠 Autonomía Real Proyectada (Con Entradas IA al Embalse):</div>'
-            f'<div style="font-size: 25px; font-weight: 900; color: #111; margin: 3px 0; line-height: 1.15;">{titulo_kpi_dias_ia}</div>'
-            f'<div style="font-size: 12px; font-weight: 600; color: #333;">{sub_kpi_dias_ia}</div>'
+            f'<div style="background: var(--mimat-card-bg); border: 2px solid {borde_kpi_ia}; border-left: 7px solid {borde_kpi_ia}; border-radius: 10px; padding: 12px 15px; box-shadow: 0 3px 10px rgba(0,0,0,0.16);">'
+            f'<div style="font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--mimat-title);">🧠 Autonomía Real Proyectada (Con Entradas IA al Embalse):</div>'
+            f'<div style="font-size: 25px; font-weight: 900; color: var(--mimat-text); margin: 3px 0; line-height: 1.15;">{titulo_kpi_dias_ia}</div>'
+            f'<div style="font-size: 12px; font-weight: 600; color: var(--mimat-muted);">{sub_kpi_dias_ia}</div>'
             f'</div>'
-            f'<div style="background: linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 100%); border: 2px solid #EA580C; border-left: 7px solid #EA580C; border-radius: 10px; padding: 11px 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">'
-            f'<div style="font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #9A3412;">🛡️ Días Restantes en Sequía Extrema (Reserva Pura del Vaso — 0 L/s Entrada):</div>'
-            f'<div style="font-size: 24px; font-weight: 900; color: #7C2D12; margin: 3px 0; line-height: 1.15;">{titulo_kpi_seco}</div>'
-            f'<div style="font-size: 12px; font-weight: 600; color: #431407;">{sub_kpi_seco}</div>'
+            f'<div style="background: var(--mimat-warn-bg); border: 2px solid #EA580C; border-left: 7px solid #EA580C; border-radius: 10px; padding: 11px 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);">'
+            f'<div style="font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #FB923C;">🛡️ Días Restantes en Sequía Extrema (Reserva Pura del Vaso — 0 L/s Entrada):</div>'
+            f'<div style="font-size: 24px; font-weight: 900; color: #FDBA74; margin: 3px 0; line-height: 1.15;">{titulo_kpi_seco}</div>'
+            f'<div style="font-size: 12px; font-weight: 600; color: var(--mimat-text);">{sub_kpi_seco}</div>'
             f'</div>'
             f'</div>',
             unsafe_allow_html=True
@@ -10032,7 +10281,7 @@ with tab_embalse_2026:
         fig_curva.add_trace(go.Scatter(x=[datos_eval['volumen_total_hm3']], y=[cota_eval], mode='markers', name=f'Cota Evaluada ({cota_eval:.2f} msnm)', marker=dict(size=13, color='#FF4B4B', symbol='diamond')))
         fig_curva.add_hline(y=NIVEL_MINIMO_TECNICO, line_dash="dash", line_color="orange", annotation_text="Mínimo Técnico: 841 msnm")
         fig_curva.add_hline(y=NIVEL_REBOSE_EMBALSE, line_dash="dash", line_color="red", annotation_text="Rebose Morning Glory: 885.75 msnm")
-        fig_curva.update_layout(title="Curva Cota vs. Volumen 2026 (Simulador Acoplado a Recarga IA)", xaxis_title="Volumen (hm³)", yaxis_title="Cota (msnm)", height=430, template='plotly_white')
+        fig_curva.update_layout(title="Curva Cota vs. Volumen 2026 (Simulador Acoplado a Recarga IA)", xaxis_title="Volumen (hm³)", yaxis_title="Cota (msnm)", height=430, template=PLOTLY_TEMPLATE_ACTIVO)
         st.plotly_chart(fig_curva, use_container_width=True)
 # ------------------------------------------------------------
 # TAB 3: RADAR SATELITAL & PRONÓSTICOS (72H • 7D • 15D • 30D)
@@ -10120,7 +10369,7 @@ with tab_radar_72h:
                 color='precipitation',
                 color_continuous_scale='Blues'
             )
-            fig_fc_p.update_layout(height=280, template='plotly_white', margin=dict(t=40, b=10, l=10, r=10))
+            fig_fc_p.update_layout(height=280, template=PLOTLY_TEMPLATE_ACTIVO, margin=dict(t=40, b=10, l=10, r=10))
             st.plotly_chart(fig_fc_p, use_container_width=True)
             # Gráfica 2: Temperatura y Viento Previsto (Doble Eje Y compatible)
             fig_fc_t = make_subplots(specs=[[{"secondary_y": True}]])
@@ -10130,7 +10379,7 @@ with tab_radar_72h:
                 title=f'🌡️ Curva de Temperatura (°C) & 💨 Viento a 72h (Máx: {v_max_fc / 3.6:.2f} m/s | {v_max_fc:.1f} km/h)',
                 xaxis_title='Fecha / Hora',
                 height=280,
-                template='plotly_white',
+                template=PLOTLY_TEMPLATE_ACTIVO,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 margin=dict(t=40, b=10, l=10, r=10)
             )
@@ -10158,8 +10407,8 @@ with tab_radar_72h:
             map_url = f"https://www.rainviewer.com/map.html?loc={lat_sel},{lon_sel},10&oFa=0&oC=1&oU=0&oCS=1&oF=0&oAP=1&c=3&o=83&lm=1&layer=radar&sm=1&sn=1"
             subtitulo_mapa = f"📡 RainViewer centrado en <strong>{meta_sel['nombre_completo']}</strong>."
         st.markdown(f"""
-        <iframe src="{map_url}" width="100%" height="480" frameborder="0" style="border-radius: 12px; border: 2px solid #005073; box-shadow: 0 4px 15px rgba(0,0,0,0.12);"></iframe>
-        <div style="font-size: 11.5px; color: #555; text-align: center; margin-top: 6px;">
+        <iframe src="{map_url}" width="100%" height="480" frameborder="0" style="border-radius: 12px; border: 2px solid var(--mimat-title); box-shadow: 0 4px 15px rgba(0,0,0,0.22);"></iframe>
+        <div style="font-size: 11.5px; color: var(--mimat-muted); text-align: center; margin-top: 6px;">
             {subtitulo_mapa}
         </div>
         """, unsafe_allow_html=True)
@@ -10278,33 +10527,33 @@ with tab_radar_72h:
         with c_mat:
             st.markdown("#### 📋 Matriz de Contingencia 2×2 (Eventos Horarios)")
             st.markdown(f"""
-            <table style="width: 100%; border-collapse: collapse; text-align: center; font-size: 13px; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+            <table style="width: 100%; border-collapse: collapse; text-align: center; font-size: 13px; background: var(--mimat-table-bg); color: var(--mimat-text); border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.18);">
                 <thead>
                     <tr style="background: #005073; color: white;">
-                        <th style="padding: 8px; border: 1px solid #cce0eb;" rowspan="2">Satélite / Radar</th>
-                        <th style="padding: 8px; border: 1px solid #cce0eb;" colspan="2">Pluviómetro Físico (Terreno)</th>
+                        <th style="padding: 8px; border: 1px solid var(--mimat-card-border);" rowspan="2">Satélite / Radar</th>
+                        <th style="padding: 8px; border: 1px solid var(--mimat-card-border);" colspan="2">Pluviómetro Físico (Terreno)</th>
                     </tr>
                     <tr style="background: #0A192F; color: #64FFDA;">
-                        <th style="padding: 6px; border: 1px solid #cce0eb;">🌧️ Con Lluvia (≥{umbral_lluvia_interv} mm)</th>
-                        <th style="padding: 6px; border: 1px solid #cce0eb;">☀️ Tiempo Seco (<{umbral_lluvia_interv} mm)</th>
+                        <th style="padding: 6px; border: 1px solid var(--mimat-card-border);">🌧️ Con Lluvia (≥{umbral_lluvia_interv} mm)</th>
+                        <th style="padding: 6px; border: 1px solid var(--mimat-card-border);">☀️ Tiempo Seco (<{umbral_lluvia_interv} mm)</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr>
-                        <td style="font-weight: 700; background: #F0F4F8; padding: 8px; border: 1px solid #cce0eb;">🌧️ Pronosticó Lluvia</td>
-                        <td style="background: rgba(0, 204, 150, 0.2); font-weight: 800; color: #00805A; padding: 8px; border: 1px solid #cce0eb;">
+                        <td style="font-weight: 700; background: var(--mimat-table-sub); color: var(--mimat-text); padding: 8px; border: 1px solid var(--mimat-card-border);">🌧️ Pronosticó Lluvia</td>
+                        <td style="background: rgba(0, 204, 150, 0.2); font-weight: 800; color: #10B981; padding: 8px; border: 1px solid var(--mimat-card-border);">
                             ✅ ACIERTO (Hits)<br><span style="font-size: 16px;">{res_interv['hits']} h</span>
                         </td>
-                        <td style="background: rgba(255, 128, 0, 0.18); font-weight: 700; color: #D96B00; padding: 8px; border: 1px solid #cce0eb;">
+                        <td style="background: rgba(255, 128, 0, 0.18); font-weight: 700; color: #F59E0B; padding: 8px; border: 1px solid var(--mimat-card-border);">
                             ⚠️ FALSA ALARMA<br><span style="font-size: 16px;">{res_interv['false_alarms']} h</span>
                         </td>
                     </tr>
                     <tr>
-                        <td style="font-weight: 700; background: #F0F4F8; padding: 8px; border: 1px solid #cce0eb;">☀️ Pronosticó Seco</td>
-                        <td style="background: rgba(255, 75, 75, 0.18); font-weight: 700; color: #CC0000; padding: 8px; border: 1px solid #cce0eb;">
+                        <td style="font-weight: 700; background: var(--mimat-table-sub); color: var(--mimat-text); padding: 8px; border: 1px solid var(--mimat-card-border);">☀️ Pronosticó Seco</td>
+                        <td style="background: rgba(255, 75, 75, 0.18); font-weight: 700; color: #F87171; padding: 8px; border: 1px solid var(--mimat-card-border);">
                             ❌ OMISIÓN (Misses)<br><span style="font-size: 16px;">{res_interv['misses']} h</span>
                         </td>
-                        <td style="background: rgba(0, 80, 115, 0.12); font-weight: 800; color: #005073; padding: 8px; border: 1px solid #cce0eb;">
+                        <td style="background: rgba(56, 189, 248, 0.14); font-weight: 800; color: var(--mimat-title); padding: 8px; border: 1px solid var(--mimat-card-border);">
                             🟢 SECO COINCIDENTE<br><span style="font-size: 16px;">{res_interv['correct_neg']} h</span>
                         </td>
                     </tr>
@@ -10314,7 +10563,7 @@ with tab_radar_72h:
         with c_err:
             st.markdown("#### 📐 Métricas Cuantitativas de Precipitación & Sesgo")
             st.markdown(f"""
-            <div style="background: rgba(0,80,115,0.05); padding: 14px 18px; border-radius: 10px; border-left: 4px solid #005073; font-size: 13px; line-height: 1.7;">
+            <div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 14px 18px; border-radius: 10px; border-left: 4px solid var(--mimat-accent); font-size: 13px; line-height: 1.7; color: var(--mimat-text);">
                 <strong>🌧️ Lluvia Total Acumulada en el Período:</strong><br>
                 • <strong>Pluviómetro Físico (Pluvio² amb):</strong> <code>{res_interv['lluvia_tot_obs']:.2f} mm</code> ({res_interv['horas_con_lluvia_obs']}h con lluvia)<br>
                 • <strong>Estimación Satelital (Open-Meteo):</strong> <code>{res_interv['lluvia_tot_sat']:.2f} mm</code> ({res_interv['horas_con_lluvia_sat']}h con lluvia)<br>
@@ -10349,7 +10598,7 @@ with tab_radar_72h:
             xaxis_title='Fecha / Hora',
             yaxis_title='Precipitación Horaria (mm/h)',
             barmode='group',
-            template='plotly_white',
+            template=PLOTLY_TEMPLATE_ACTIVO,
             height=320,
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
             margin=dict(t=40, b=10, l=10, r=10)
@@ -10384,11 +10633,11 @@ with tab_radar_72h:
             diag_color = "#FF8000"
             diag_txt = f"Detección satelital reducida ({res_interv['pod_pct']:.1f}% POD). Predominan eventos hiperlocales o apantallamiento de nubes bajas por debajo de la resolución de reflectividad satelital."
         st.markdown(f"""
-        <div class="alert-box" style="border-left: 5px solid {diag_color}; background: rgba(0, 80, 115, 0.04); font-size: 13px; line-height: 1.6;">
+        <div class="alert-box" style="border-left: 5px solid {diag_color}; background: var(--mimat-card-bg); border-top: 1px solid var(--mimat-card-border); border-right: 1px solid var(--mimat-card-border); border-bottom: 1px solid var(--mimat-card-border); color: var(--mimat-text); font-size: 13px; line-height: 1.6;">
             <div>
                 <strong>🔍 Diagnóstico de Interventoría Meteorológica: {diag_estado}</strong><br>
                 {diag_txt}<br>
-                <span style="font-size: 12px; color: #555;">
+                <span style="font-size: 12px; color: var(--mimat-muted);">
                     💡 <em>Utilidad Técnica: Esta auditoría permite calibrar qué estaciones de la red tienen correlación satelital óptima para anticipar caudales hacia PTAP Florida, PTAP La Flora/Morrorico y PTAP Bosconia.</em>
                 </span>
             </div>
@@ -10499,17 +10748,17 @@ with tab_radar_72h:
                 desc_alerta = f"Sin eventos extremos previstos en la ventana de 72h (máximo previsto: {p_max_fc:.1f} mm/h). Operación estándar en cuenca ({tag_muestreo})."
                 estado_operativo = "NORMAL"
             st.markdown(f"""
-            <div style="background: rgba(0, 80, 115, 0.04); padding: 16px 20px; border-radius: 12px; border-left: 6px solid {color_alerta}; box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
+            <div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); padding: 16px 20px; border-radius: 12px; border-left: 6px solid {color_alerta}; box-shadow: 0 4px 12px rgba(0,0,0,0.16); color: var(--mimat-text);">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <span style="font-size: 24px;">{icono_alerta}</span>
                         <strong style="font-size: 15px; color: {color_alerta};">{nivel_alerta}</strong>
                     </div>
-                    <span class="badge-status" style="background: rgba(0,80,115,0.15); color: #005073; border: 1px solid #005073;">{tag_temporada}</span>
+                    <span class="badge-status" style="background: var(--mimat-badge-bg); color: var(--mimat-badge-color); border: 1px solid var(--mimat-badge-border);">{tag_temporada}</span>
                 </div>
-                <div style="font-size: 13px; line-height: 1.6; color: #222;">
+                <div style="font-size: 13px; line-height: 1.6; color: var(--mimat-text);">
                     {desc_alerta}<br>
-                    ⏱️ <strong>Tiempo de Concentración / Retardo Hidrológico (Lag Time):</strong> <span style="color: #005073; font-weight: 700;">{lag_estacion}</span>
+                    ⏱️ <strong>Tiempo de Concentración / Retardo Hidrológico (Lag Time):</strong> <span style="color: var(--mimat-title); font-weight: 700;">{lag_estacion}</span>
                 </div>
             </div>
             """, unsafe_allow_html=True)
@@ -10517,8 +10766,8 @@ with tab_radar_72h:
             st.markdown("#### 👷 Margen de Maniobra & Acciones Preventivas Sugeridas:")
             if estado_operativo == "OBSERVACION_PASIVA":
                 st.markdown(f"""
-                <div style="font-size: 12.5px; line-height: 1.6; background: #FFF8F0; padding: 14px 18px; border-radius: 10px; border: 1px solid #FFD0A8; box-shadow: 0 2px 6px rgba(0,0,0,0.04);">
-                    <strong style="color: #D96B00; font-size: 13px;">🛡️ Protocolo Preventivo Anti-Falsa Alarma (Cero Fatiga Operativa):</strong>
+                <div style="font-size: 12.5px; line-height: 1.6; background: var(--mimat-warn-bg); color: var(--mimat-text); padding: 14px 18px; border-radius: 10px; border: 1px solid var(--mimat-warn-border); box-shadow: 0 2px 6px rgba(0,0,0,0.12);">
+                    <strong style="color: #FB923C; font-size: 13px;">🛡️ Protocolo Preventivo Anti-Falsa Alarma (Cero Fatiga Operativa):</strong>
                     <ul style="margin: 6px 0 0 0; padding-left: 18px;">
                         <li><strong>Tomero ({meta_sel['subsistema_abastecimiento']}):</strong> Mantener operación normal. Estar atento al reporte de telemetría in situ. <strong>No realizar purgas innecesarias</strong> ni suspender captación.</li>
                         <li><strong>Operadores de Planta (PTAP):</strong> Mantener dosificación química base sin alteración.</li>
@@ -10529,7 +10778,7 @@ with tab_radar_72h:
             elif seleccion == "Embalse":
                 vol_espejo_fc = p_tot_fc * 462.0
                 st.markdown(f"""
-                <div style="font-size: 12.5px; line-height: 1.6; background: white; padding: 14px 18px; border-radius: 10px; border: 1px solid #cce0eb; box-shadow: 0 2px 6px rgba(0,0,0,0.04);">
+                <div style="font-size: 12.5px; line-height: 1.6; background: var(--mimat-card-bg); color: var(--mimat-text); padding: 14px 18px; border-radius: 10px; border: 1px solid var(--mimat-card-border); box-shadow: 0 2px 6px rgba(0,0,0,0.12);">
                     <ul style="margin: 0; padding-left: 18px;">
                         <li><strong>Operación de Presa & Válvula CRC Bosconia:</strong><br>
                         Aporte pluviométrico directo sobre el vaso proyectado en <strong>~{vol_espejo_fc:,.0f} m³</strong> en 72h ({p_tot_fc:.1f} mm). Monitorear tasa neta de descenso del embalse y recarga de afluentes de ladera.</li>
@@ -10543,7 +10792,7 @@ with tab_radar_72h:
             else:
                 micro_txt = meta_sel.get("microcuencas", meta_sel.get("cuenca_principal", "cuenca tributaria"))
                 st.markdown(f"""
-                <div style="font-size: 12.5px; line-height: 1.6; background: white; padding: 14px 18px; border-radius: 10px; border: 1px solid #cce0eb; box-shadow: 0 2px 6px rgba(0,0,0,0.04);">
+                <div style="font-size: 12.5px; line-height: 1.6; background: var(--mimat-card-bg); color: var(--mimat-text); padding: 14px 18px; border-radius: 10px; border: 1px solid var(--mimat-card-border); box-shadow: 0 2px 6px rgba(0,0,0,0.12);">
                     <ul style="margin: 0; padding-left: 18px;">
                         <li><strong>Tomero / Operador en Bocatoma ({meta_sel['subsistema_abastecimiento']}):</strong><br>
                         Ventana de <strong>{lag_estacion}</strong> previa al pico para realizar purga preventiva de desarenadores, verificar rejillas y alistar cierre de compuertas ante picos de turbiedad.</li>
@@ -10681,7 +10930,7 @@ with tab_radar_72h:
                 else "🛡️ <strong>Fuente Activa:</strong> Modelo Altimétrico Climatológico de Respaldo amb"
             )
             st.markdown(
-                f"<div style='font-size:12px; color:#334155; padding-top:8px;'>{etq_orig_om} • "
+                f"<div style='font-size:12px; color: var(--mimat-muted); padding-top:8px;'>{etq_orig_om} • "
                 f"Última sincronización: <code>{info_multi_om.get('actualizado_cot', '')}</code></div>",
                 unsafe_allow_html=True
             )
@@ -10720,7 +10969,7 @@ with tab_radar_72h:
                 xaxis_title="Punto de Monitoreo amb",
                 yaxis_title="Precipitación Acumulada Prevista (mm)",
                 barmode="group",
-                template="plotly_white",
+                template=PLOTLY_TEMPLATE_ACTIVO,
                 height=360,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 margin=dict(t=45, b=20, l=15, r=15)
@@ -10745,7 +10994,7 @@ with tab_radar_72h:
                     labels={"fecha_str": "Fecha", "precip_mm": "Lluvia Diaria (mm)", "horizonte": "Horizonte"}
                 )
                 fig_d30.update_layout(
-                    template="plotly_white",
+                    template=PLOTLY_TEMPLATE_ACTIVO,
                     height=360,
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                     margin=dict(t=45, b=20, l=15, r=15)
@@ -10986,7 +11235,7 @@ with tab_radar_72h:
                 title=f"📊 Distribución Diaria de Precipitación en {meta_plan.get('nombre_completo', est_plan_sel)} (Verde = Días Menos Lluviosos • Azul = Mayor Recarga)",
                 xaxis_title="Día y Fecha Proyectada (30 Días)",
                 yaxis_title="Precipitación (mm/día)",
-                template="plotly_white",
+                template=PLOTLY_TEMPLATE_ACTIVO,
                 height=330,
                 margin=dict(t=45, b=30, l=15, r=15)
             )
@@ -11037,7 +11286,7 @@ with tab_series:
         cents_loc_s = meta_loc_s.get("estaciones_centinela", [meta_loc_s.get("estacion_centinela", "Embalse")])
         cents_txt_s = ", ".join(ETIQUETAS_CORTAS_NODOS.get(c, c.replace("_", " ")) for c in cents_loc_s)
         st.markdown(f"""
-        <div style="background: rgba(2, 132, 199, 0.08); border: 1px solid #0284C7; border-left: 5px solid #005073; padding: 14px 18px; border-radius: 10px; margin-bottom: 14px; font-size: 13.5px; color: #1E293B; line-height: 1.55;">
+        <div style="background: var(--mimat-card-bg); border: 1px solid rgba(56, 189, 248, 0.35); border-left: 5px solid var(--mimat-accent); padding: 14px 18px; border-radius: 10px; margin-bottom: 14px; font-size: 13.5px; color: var(--mimat-text); line-height: 1.55;">
             📍 <strong>Locación Operativa ({meta_loc_s['nombre_completo']}):</strong><br>
             Este punto corresponde a una <strong>locación de infraestructura ({'Captación / Bocatoma' if seleccion in METADATA_CAPTACIONES_RQ30_AMB else 'Planta de Tratamiento PTAP'})</strong> que aún no cuenta con telemetría física propia en <code>BigQuery</code>.<br>
             • Para consultar y descargar sus <strong>proyecciones meteorológicas individuales en Excel (<code>.xlsx</code> multi-hoja)</strong>, abra la pestaña <strong>🛰️ Radar Satelital & Pronósticos</strong>.<br>
@@ -11063,7 +11312,7 @@ with tab_series:
                 y_min_span = max(817.94, round(base_min - pad_v, 3))
                 y_max_span = min(891.55, round(base_max + pad_v, 3))
                 fig_emb.update_yaxes(range=[y_min_span, y_max_span], tickformat=".3f")
-            fig_emb.update_layout(height=320, template='plotly_white')
+            fig_emb.update_layout(height=320, template=PLOTLY_TEMPLATE_ACTIVO)
             st.plotly_chart(fig_emb, use_container_width=True)
             # 3 Gráficas Hidrodinámicas Oficiales: 1) Entradas, 2) Salidas y 3) Balance de Caudales
             col_emb1, col_emb2 = st.columns(2)
@@ -11094,7 +11343,7 @@ with tab_series:
                     yaxis=dict(title='Caudal Entrada (L/s)'),
                     yaxis2=dict(title='Vol. Acumulado (m³)', overlaying='y', side='right', showgrid=False),
                     height=300,
-                    template='plotly_white',
+                    template=PLOTLY_TEMPLATE_ACTIVO,
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
                 )
                 st.plotly_chart(fig_entradas, use_container_width=True)
@@ -11131,7 +11380,7 @@ with tab_series:
                     yaxis=dict(title='Caudal Salida (L/s)'),
                     yaxis2=dict(title='Vol. Entregado CRC (m³)', overlaying='y', side='right', showgrid=False),
                     height=300,
-                    template='plotly_white',
+                    template=PLOTLY_TEMPLATE_ACTIVO,
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
                 )
                 st.plotly_chart(fig_salidas, use_container_width=True)
@@ -11182,7 +11431,7 @@ with tab_series:
                 xaxis_title='Fecha/Hora',
                 yaxis_title='Caudal (L/s)',
                 height=320,
-                template='plotly_white',
+                template=PLOTLY_TEMPLATE_ACTIVO,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
             )
             st.plotly_chart(fig_q, use_container_width=True)
@@ -11246,7 +11495,7 @@ with tab_series:
                     xaxis_title='Fecha / Hora (COT)',
                     yaxis_title='Nivel Mira H (m)',
                     height=310,
-                    template='plotly_white',
+                    template=PLOTLY_TEMPLATE_ACTIVO,
                     margin=dict(t=40, b=10, l=10, r=10)
                 )
                 st.plotly_chart(fig_h_sur, use_container_width=True)
@@ -11274,7 +11523,7 @@ with tab_series:
                     xaxis_title='Fecha / Hora (COT)',
                     yaxis_title='Caudal Q (L/s)',
                     height=340,
-                    template='plotly_white',
+                    template=PLOTLY_TEMPLATE_ACTIVO,
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                     margin=dict(t=45, b=10, l=10, r=10)
                 )
@@ -11348,15 +11597,15 @@ with tab_series:
             col_g1, col_g2 = st.columns(2)
             with col_g1:
                 fig_t = px.line(df_graficar.sort_values('timestamp'), x='timestamp', y='temperatura', title=f'Temperatura (°C){sufijo_titulo}')
-                fig_t.update_layout(height=280, template='plotly_white')
+                fig_t.update_layout(height=280, template=PLOTLY_TEMPLATE_ACTIVO)
                 st.plotly_chart(fig_t, use_container_width=True)
             with col_g2:
                 fig_p = px.bar(df_graficar.sort_values('timestamp'), x='timestamp', y='precipitacion', title=f'Precipitación (mm) — Total: {lluvia_acum_ventana:.2f} mm{sufijo_titulo}', color='precipitacion', color_continuous_scale='Blues')
-                fig_p.update_layout(height=280, template='plotly_white')
+                fig_p.update_layout(height=280, template=PLOTLY_TEMPLATE_ACTIVO)
                 st.plotly_chart(fig_p, use_container_width=True)
             if 'humedad' in df_graficar.columns:
                 fig_h = px.line(df_graficar.sort_values('timestamp'), x='timestamp', y='humedad', title=f'Humedad Relativa (%){sufijo_titulo}')
-                fig_h.update_layout(height=250, template='plotly_white')
+                fig_h.update_layout(height=250, template=PLOTLY_TEMPLATE_ACTIVO)
                 st.plotly_chart(fig_h, use_container_width=True)
             if 'presion' in df_graficar.columns:
                 df_p_val = df_graficar.dropna(subset=['presion']).copy()
@@ -11364,7 +11613,7 @@ with tab_series:
                 df_p_val = df_p_val[df_p_val['presion'] > 100]
                 if not df_p_val.empty:
                     fig_pres = px.line(df_p_val.sort_values('timestamp'), x='timestamp', y='presion', title=f'Presión Atmosférica (hPa / mbar){sufijo_titulo}')
-                    fig_pres.update_layout(height=250, template='plotly_white')
+                    fig_pres.update_layout(height=250, template=PLOTLY_TEMPLATE_ACTIVO)
                     st.plotly_chart(fig_pres, use_container_width=True)
             if 'direccion_viento' in df_graficar.columns and 'velocidad_viento' in df_graficar.columns:
                 st.markdown(f"### 🧭 Rosa de los Vientos{sufijo_titulo}")
@@ -11375,7 +11624,7 @@ with tab_series:
                 df_v = df_v[(df_v['direccion_viento'] > 0) | (df_v['velocidad_viento'] > 0)]
                 if not df_v.empty:
                     fig_rosa = px.bar_polar(df_v, r="velocidad_viento", theta="direccion_viento", color="velocidad_viento", color_continuous_scale='Viridis', labels={'velocidad_viento': 'Vel. (m/s)', 'direccion_viento': 'Dirección (°)'}, title=f"Rosa de Vientos (m/s) — {seleccion}{sufijo_titulo}")
-                    fig_rosa.update_layout(height=400, template='plotly_white')
+                    fig_rosa.update_layout(height=400, template=PLOTLY_TEMPLATE_ACTIVO)
                     st.plotly_chart(fig_rosa, use_container_width=True)
                     v_prom_ms = float(df_v['velocidad_viento'].mean())
                     v_max_ms = float(df_v['velocidad_viento'].max())
@@ -11811,7 +12060,7 @@ with tab_matematica:
     st.caption("Transparencia metodológica, gobernanza institucional y ecuaciones de ingeniería implementadas en MIMAT-C26")
 
     st.markdown("""
-    <div style="background: rgba(0, 80, 115, 0.07); border: 1px solid rgba(0, 80, 115, 0.25); border-left: 5px solid #005073; padding: 13px 18px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; color: #1E293B; line-height: 1.55;">
+    <div style="background: var(--mimat-card-bg); border: 1px solid var(--mimat-card-border); border-left: 5px solid var(--mimat-accent); padding: 13px 18px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; color: var(--mimat-text); line-height: 1.55;">
         🏛️ <strong>Gobernanza Institucional y Autoría Científica (<code>amb S.A. E.S.P.</code>):</strong><br>
         La consolidación operativa, denominación oficial y despliegue en producción del sistema <strong>MIMAT-C26</strong> fueron posibles gracias al liderazgo visionario y respaldo institucional de la <strong>Ing. Diana Calderón</strong> desde el <strong>Acueducto Metropolitano de Bucaramanga S.A. E.S.P. (amb)</strong>, articulando la investigación aplicada de posgrado de la <strong>Universidad Santo Tomás</strong> (Tesis de Maestría con distinción <em>Meritoria</em>, diciembre de 2026) con la operación real de cuencas y captaciones.<br>
         <strong>Diseño Arquitectónico, Modelamiento Hidrológico y Desarrollo Cloud/IA:</strong> <strong>Mag. Ing. Edgar Mauricio Mora Rivera</strong> (Ingeniero Electrónico • Esp. en Automatización Industrial • Magíster en Análisis de Datos y Sistemas Inteligentes).
