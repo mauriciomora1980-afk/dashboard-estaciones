@@ -249,58 +249,366 @@ st.markdown("""
         background: #38BDF8; color: #38BDF8;
         box-shadow: 0 0 8px #38BDF8;
     }
+    /* Iconografía meteorológica vectorial animada (basmilius/meteocons MIT) */
+    .meteocon-icon {
+        display: inline-block;
+        vertical-align: middle;
+        object-fit: contain;
+        flex-shrink: 0;
+        filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.28));
+    }
+    .meteocon-hero {
+        filter: drop-shadow(0 4px 12px rgba(0, 180, 216, 0.35));
+    }
+    .mimat-fc-card {
+        flex: 0 0 108px;
+        border-radius: 12px;
+        padding: 10px 7px;
+        text-align: center;
+        font-family: 'Inter', sans-serif;
+        font-variant-numeric: tabular-nums;
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+    }
+    .mimat-fc-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 18px rgba(0, 80, 115, 0.22);
+    }
+    .mimat-live-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        border-radius: 12px;
+        margin: 10px 0 14px 0;
+        font-variant-numeric: tabular-nums;
+    }
+    .mimat-live-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 9px;
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+    /* Vista Combinada SCADA: Lucide (Interfaz ISC) + Meteocons (Clima MIT) */
+    .lucide-icon {
+        display: inline-block;
+        vertical-align: middle;
+        flex-shrink: 0;
+    }
+    .amb-logo-frame {
+        background: linear-gradient(180deg, #FFFFFF 0%, #F0F9FF 100%);
+        border-radius: 14px;
+        padding: 8px 10px;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        box-shadow: 0 6px 18px rgba(0, 119, 182, 0.18);
+        margin-bottom: 10px;
+        text-align: center;
+    }
+    .mimat-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 12px;
+        margin: 10px 0 14px 0;
+    }
+    .mimat-kpi-card {
+        background: linear-gradient(145deg, #091929 0%, #0E2236 100%);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-radius: 14px;
+        padding: 14px 16px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+        font-variant-numeric: tabular-nums;
+        transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .mimat-kpi-card:hover {
+        border-color: rgba(56, 189, 248, 0.45);
+        transform: translateY(-2px);
+    }
+    .mimat-kpi-badge {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .mimat-net-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+        gap: 10px;
+        margin: 8px 0 14px 0;
+    }
+    .mimat-net-card {
+        background: linear-gradient(145deg, #081726 0%, #0D2033 100%);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 12px;
+        padding: 12px 14px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-variant-numeric: tabular-nums;
+        transition: border-color 0.2s ease;
+    }
+    .mimat-net-card:hover {
+        border-color: rgba(45, 212, 191, 0.45);
+    }
+    .mimat-chip {
+        display: inline-block;
+        background: rgba(148, 163, 184, 0.12);
+        border: 1px solid rgba(148, 163, 184, 0.20);
+        color: #E2E8F0;
+        border-radius: 6px;
+        padding: 2px 7px;
+        font-size: 11px;
+        font-weight: 600;
+        margin-right: 4px;
+        margin-top: 3px;
+    }
+    div[data-testid="stTabs"] button[data-baseweb="tab"] {
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        border-radius: 8px 8px 0 0;
+        padding-left: 12px;
+        padding-right: 12px;
+        transition: background-color 0.18s ease, color 0.18s ease;
+    }
+    div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+        color: #0E7490;
+        border-bottom-color: #2DD4BF !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
 colombia_tz = timezone('America/Bogota')
 utc_tz = timezone('UTC')
 # ============================================================
+# ICONOGRAFÍA METEOROLÓGICA ANIMADA: basmilius/meteocons (MIT)
+# ============================================================
+METEOCONS_CDN_BASE = "https://cdn.jsdelivr.net/npm/@meteocons/svg"
+METEOCONS_VERIFICADOS = frozenset({
+    "clear-day", "clear-night", "partly-cloudy-day", "partly-cloudy-night",
+    "cloudy", "overcast", "overcast-day", "overcast-night",
+    "fog", "fog-day", "fog-night", "drizzle",
+    "partly-cloudy-day-drizzle", "partly-cloudy-night-drizzle",
+    "rain", "partly-cloudy-day-rain", "extreme-rain",
+    "thunderstorms-rain", "hail", "raindrop", "raindrops",
+    "thermometer-celsius", "humidity", "barometer", "wind", "compass",
+    "code-green", "code-yellow", "code-orange", "code-red"
+})
+METEOCONS_ESTILO_ACTIVO = "fill"
+
+def meteocon_url(nombre: str, estilo: str = None) -> str:
+    """Devuelve la URL CDN verificada de un SVG animado de basmilius/meteocons."""
+    est_raw = METEOCONS_ESTILO_ACTIVO if estilo is None else estilo
+    est = "line" if str(est_raw).strip().lower() == "line" else "fill"
+    ic = str(nombre).strip() if nombre in METEOCONS_VERIFICADOS else "partly-cloudy-day"
+    return f"{METEOCONS_CDN_BASE}/{est}/{ic}.svg"
+
+def meteocon_img(nombre: str, size: int = 36, alt: str = "", estilo: str = None, css_class: str = "meteocon-icon", extra_style: str = "") -> str:
+    """Genera etiqueta <img> limpia (sin JS inline, compatible con DOMPurify en Streamlit)."""
+    url = meteocon_url(nombre, estilo=estilo)
+    alt_clean = str(alt if alt else nombre).replace('"', '&quot;')
+    sz = int(size)
+    return (
+        f'<img src="{url}" alt="{alt_clean}" width="{sz}" height="{sz}" '
+        f'class="{css_class}" loading="lazy" '
+        f'style="width:{sz}px;height:{sz}px;{extra_style}" />'
+    )
+
+def mapear_wmo_a_meteocon(codigo, es_noche: bool = False):
+    """Mapea códigos WMO (0..99) a (nombre_meteocon, descripcion_es, emoji_fallback) con soporte día/noche."""
+    try:
+        c = int(codigo) if pd.notna(codigo) else 0
+    except Exception:
+        c = 0
+    if c == 0:
+        return ("clear-night" if es_noche else "clear-day", "Despejado", "🌙" if es_noche else "☀️")
+    elif c in (1, 2):
+        return ("partly-cloudy-night" if es_noche else "partly-cloudy-day", "Parc. Nublado", "🌤️")
+    elif c == 3:
+        return ("overcast-night" if es_noche else "overcast-day", "Mayormente Nublado", "☁️")
+    elif c in (45, 48):
+        return ("fog-night" if es_noche else "fog-day", "Niebla", "🌫️")
+    elif c in (51, 53):
+        return ("partly-cloudy-night-drizzle" if es_noche else "partly-cloudy-day-drizzle", "Llovizna", "🌦️")
+    elif c in (55, 56, 57):
+        return ("drizzle", "Llovizna Densa", "🌦️")
+    elif c in (61, 63, 66):
+        return ("rain" if es_noche else "partly-cloudy-day-rain", "Lluvia Moderada", "🌧️")
+    elif c in (65, 67):
+        return ("extreme-rain", "Lluvia Fuerte", "🌧️")
+    elif c in (80, 81):
+        return ("rain", "Chubasco", "🌧️")
+    elif c == 82:
+        return ("extreme-rain", "Chubasco Fuerte", "🌧️")
+    elif c == 95:
+        return ("thunderstorms-rain", "Tormenta Eléctrica", "⛈️")
+    elif c in (96, 99):
+        return ("hail", "Tormenta / Granizo", "⛈️")
+    else:
+        return ("partly-cloudy-night" if es_noche else "partly-cloudy-day", "Nubosidad Var.", "🌤️")
+
+def obtener_meteocon_estado_estacion(semaforo: str, lluvia_mmh: float = 0.0, es_noche: bool = False) -> str:
+    """Devuelve el icono Meteocon representativo según semáforo SCADA y precipitación actual."""
+    sem = str(semaforo or "").strip().upper()
+    if sem == "ROJA":
+        return "thunderstorms-rain"
+    elif sem == "NARANJA":
+        return "extreme-rain"
+    elif sem == "AMARILLA":
+        return "rain"
+    elif sem == "VERDE":
+        return "drizzle" if float(lluvia_mmh or 0.0) < 3.0 else "rain"
+    elif sem == "REBOSE":
+        return "raindrops"
+    elif sem == "PRE_REBOSE":
+        return "code-yellow"
+    elif sem == "NORMAL":
+        return "raindrop"
+    return "clear-night" if es_noche else "clear-day"
+
+def obtener_meteocon_semaforo(semaforo: str) -> str:
+    """Devuelve el icono Meteocon tipo código/alerta para un semáforo hidrológico."""
+    sem = str(semaforo or "").strip().upper()
+    if sem == "ROJA":
+        return "code-red"
+    elif sem == "NARANJA":
+        return "code-orange"
+    elif sem in ("AMARILLA", "PRE_REBOSE"):
+        return "code-yellow"
+    elif sem == "REBOSE":
+        return "raindrops"
+    return "code-green"
+
+# ============================================================
+# ICONOGRAFÍA DE INTERFAZ: Lucide Icons (ISC — SVG Inline Puro)
+# ============================================================
+LUCIDE_SVG_PATHS = {
+    "droplets": '<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05z"/><path d="M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"/>',
+    "waves": '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
+    "cloud-rain": '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+    "gauge": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+    "radio": '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+    "compass": '<path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/><circle cx="12" cy="12" r="10"/>',
+    "map-pin": '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+    "layers": '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+    "shield-alert": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+    "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    "book-open": '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+    "cpu": '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+    "clock": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    "thermometer": '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+    "wind": '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+    "bar-chart-3": '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    "check-circle": '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    "alert-triangle": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    "building-2": '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+}
+
+def lucide_svg(nombre: str, size: int = 18, color: str = "currentColor", stroke_width: float = 2.0, extra_style: str = "") -> str:
+    """Devuelve SVG inline limpio de Lucide Icons (ISC), 100% offline y compatible con DOMPurify."""
+    paths = LUCIDE_SVG_PATHS.get(nombre, LUCIDE_SVG_PATHS["activity"])
+    sz = int(size)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 24 24" '
+        f'fill="none" stroke="{color}" stroke-width="{stroke_width}" stroke-linecap="round" '
+        f'stroke-linejoin="round" class="lucide-icon" style="width:{sz}px;height:{sz}px;{extra_style}">'
+        f'{paths}</svg>'
+    )
+
+# ============================================================
 # LOGO SIDEBAR (con distintivo opcional Edicion 110 Anios)
 # ============================================================
 def render_logo_sidebar(es_edicion_110=False):
     import glob
+    base_dir = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.getcwd()
     archivos_simetricos = sorted(glob.glob("logo_amb_4_0_lluvia_simetrica*"), reverse=True)
-    posibles_rutas = archivos_simetricos + [
+    archivos_simetricos_base = sorted(glob.glob(os.path.join(base_dir, "logo_amb_4_0_lluvia_simetrica*")), reverse=True)
+    posibles_rutas = archivos_simetricos + archivos_simetricos_base + [
         "logo_amb_4_0_lluvia_simetrica_exacta_1792249435104.jpg",
         "logo_amb_4_0_lluvia_simetrica_exacta.jpg",
         "logo_amb_4_0_oficial.jpg",
         "logo_amb_4_0_olas_oficiales.jpg",
         "amb_4_punto_cero.jpg",
-        os.path.join(os.path.dirname(__file__), "amb_4_punto_cero.jpg"),
+        os.path.join(base_dir, "logo_amb_4_0_oficial.jpg"),
+        os.path.join(base_dir, "logo_amb_4_0_olas_oficiales.jpg"),
+        os.path.join(base_dir, "amb_4_punto_cero.jpg"),
         os.path.join(os.getcwd(), "amb_4_punto_cero.jpg"),
         "amb.jpg"
     ]
     for ruta in posibles_rutas:
         if os.path.exists(ruta):
             try:
-                img = Image.open(ruta)
-                st.sidebar.image(img, use_container_width=True)
-                if es_edicion_110:
-                    st.sidebar.markdown("""
-                    <div style="text-align: center; margin: -6px 0 12px 0;">
-                        <span style="background: rgba(124, 179, 66, 0.2); color: #7CB342; border: 1px solid #7CB342; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 800;">💧 110 AÑOS amb</span>
-                    </div>
-                    """, unsafe_allow_html=True)
+                ext = os.path.splitext(ruta)[1].lower().lstrip(".")
+                mime = "image/png" if ext == "png" else "image/jpeg"
+                with open(ruta, "rb") as _f_logo:
+                    b64_logo = base64.b64encode(_f_logo.read()).decode("ascii")
+                badge_110 = (
+                    '<div style="margin-top: 6px;"><span style="background: rgba(124, 179, 66, 0.18); '
+                    'color: #3F6212; border: 1px solid #7CB342; padding: 2px 8px; border-radius: 12px; '
+                    'font-size: 10px; font-weight: 800;">110 AÑOS amb</span></div>'
+                ) if es_edicion_110 else ""
+                st.sidebar.markdown(
+                    f'<div class="amb-logo-frame">'
+                    f'<img src="data:{mime};base64,{b64_logo}" alt="Logo oficial amb 4.0" '
+                    f'style="width: 100%; height: auto; border-radius: 10px; display: block;" />'
+                    f'<div style="font-size: 10px; font-weight: 700; color: #005073; margin-top: 5px; '
+                    f'letter-spacing: 0.4px; text-transform: uppercase;">MIMAT-C26 · Centro de Monitoreo</div>'
+                    f'{badge_110}'
+                    f'</div>',
+                    unsafe_allow_html=True
+                )
                 return
-            except:
-                pass
+            except Exception:
+                try:
+                    img = Image.open(ruta)
+                    st.sidebar.image(img, use_container_width=True)
+                    if es_edicion_110:
+                        st.sidebar.markdown("""
+                        <div style="text-align: center; margin: -6px 0 12px 0;">
+                            <span style="background: rgba(124, 179, 66, 0.2); color: #7CB342; border: 1px solid #7CB342; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 800;">💧 110 AÑOS amb</span>
+                        </div>
+                        """, unsafe_allow_html=True)
+                    return
+                except Exception:
+                    pass
     st.sidebar.markdown(f"""
     <div style="background: linear-gradient(135deg, #002A4A, #005073); padding: 16px; border-radius: 12px; text-align: center; margin-bottom: 15px; border: 1px solid #64FFDA; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
-        <div style="font-size: 28px; line-height: 1;">💧</div>
+        <div style="display: flex; justify-content: center;">{meteocon_img("raindrops", size=34, alt="amb")}</div>
         <h1 style="color: #64FFDA; margin: 4px 0 0 0; font-size: 32px; font-weight: 900; letter-spacing: -1px;">amb</h1>
         <div style="color: #E6F1FF; font-size: 11px; text-transform: lowercase; margin-top: 2px;">acueducto metropolitano de bucaramanga</div>
         {"<div style='margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.15);'><span style='background: rgba(124, 179, 66, 0.25); color: #7CB342; border: 1px solid #7CB342; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 800;'>EDICIÓN 110 AÑOS</span></div>" if es_edicion_110 else ""}
     </div>
     """, unsafe_allow_html=True)
+# Logo oficial amb 4.0 siempre visible en primer lugar de la barra lateral
+_es_110_prev = (st.session_state.get("ui_modo_visual_mimat", "⚡ SCADA Clásico (Ingeniería Dark)") == "💧 Portal amb (Edición 110 Años)")
+render_logo_sidebar(es_edicion_110=_es_110_prev)
 # Selector dinámico de ambientación visual para pruebas y comparación
 modo_visual = st.sidebar.radio(
     "🎨 Ambientación Visual:",
     ["⚡ SCADA Clásico (Ingeniería Dark)", "💧 Portal amb (Edición 110 Años)"],
     index=0,
+    key="ui_modo_visual_mimat",
     help="Permite alternar entre el diseño técnico SCADA clásico preferido y la nueva imagen conmemorativa institucional."
 )
 es_110 = (modo_visual == "💧 Portal amb (Edición 110 Años)")
-render_logo_sidebar(es_edicion_110=es_110)
+estilo_meteocons_sel = st.sidebar.radio(
+    "🌤️ Iconografía Meteocons:",
+    ["🎨 Fill (Color Animado)", "📐 Line (Trazado SCADA)"],
+    index=0,
+    horizontal=True,
+    help="Iconos meteorológicos vectoriales animados basmilius/meteocons (MIT)."
+)
+METEOCONS_ESTILO_ACTIVO = "line" if "Line" in estilo_meteocons_sel else "fill"
 
 # ============================================================
 # CONTROL DE AUTO-REFRESCO AUTOMATICO EN VIVO
@@ -345,22 +653,22 @@ def render_encabezado_principal(es_110=False, txt_novedades=""):
     if es_110:
         st.markdown(f"""
         <div class="amb-top-bar">
-            <div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <span>📞 Contact Center: <strong>(607) 6898080</strong> / Celular: <strong>3330333356</strong></span>
-                <span style="margin: 0 10px; opacity: 0.4;">|</span>
-                <span>🏛️ Acueducto Metropolitano de Bucaramanga S.A. E.S.P.</span>
+                <span style="margin: 0 6px; opacity: 0.4;">|</span>
+                <span style="display: inline-flex; align-items: center; gap: 5px;">{lucide_svg("building-2", size=13, color="#93C5FD")} Acueducto Metropolitano de Bucaramanga S.A. E.S.P.</span>
             </div>
-            <div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span style="color: #64FFDA; font-weight: 700;">💧 EDICIÓN CONMEMORATIVA 110 AÑOS</span>
-                <span style="margin: 0 10px; opacity: 0.4;">|</span>
-                <span>🛰️ MIMAT-C26 • Telemetría 24/7</span>
+                <span style="opacity: 0.4;">|</span>
+                <span style="display: inline-flex; align-items: center; gap: 4px;">{lucide_svg("radio", size=13, color="#64FFDA")} MIMAT-C26 • Telemetría 24/7</span>
             </div>
         </div>
         <div class="amb-hero-header">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
                 <div style="display: flex; align-items: center; gap: 18px;">
                     <div style="background: rgba(255,255,255,0.12); padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.25); text-align: center;">
-                        <div style="font-size: 26px; line-height: 1;">💧</div>
+                        <div style="line-height: 1; display: flex; justify-content: center;">{meteocon_img("raindrops", size=34, alt="agua", css_class="meteocon-icon meteocon-hero")}</div>
                         <div style="font-size: 16px; font-weight: 900; color: #FFFFFF; letter-spacing: -1px; margin-top: 2px;">110</div>
                         <div style="font-size: 9px; font-weight: 800; color: #7CB342; text-transform: uppercase; letter-spacing: 1px;">AÑOS</div>
                     </div>
@@ -396,31 +704,37 @@ def render_encabezado_principal(es_110=False, txt_novedades=""):
         """, unsafe_allow_html=True)
     else:
         st.markdown(f"""
-        <div style="background: linear-gradient(135deg, #0A192F 0%, #112240 100%); padding: 20px 24px; border-radius: 12px; margin-bottom: 12px; border-left: 5px solid #64FFDA; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
-                <div>
-                    <h1 style="color: #64FFDA; margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.5px;">
-                        MIMAT-C26 | amb
-                    </h1>
-                    <div style="color: #CCD6F6; font-size: 14px; font-weight: 600; margin-top: 4px;">
-                        Sistema de Monitoreo Inteligente de Meteorología, Análisis de Telemetría y Cuencas
-                    </div>
-                    <div style="color: #8892B0; font-size: 12px; margin-top: 2px;">
-                        Acueducto Metropolitano de Bucaramanga S.A. E.S.P. • Dirección de Producción & Recursos Hídricos
+        <div style="background: linear-gradient(135deg, #071626 0%, #0D2238 100%); padding: 20px 24px; border-radius: 14px; margin-bottom: 12px; border: 1px solid rgba(56, 189, 248, 0.24); border-left: 5px solid #2DD4BF; box-shadow: 0 10px 28px rgba(0,0,0,0.32);">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 14px;">
+                    {meteocon_img("raindrops", size=44, alt="MIMAT-C26", css_class="meteocon-icon meteocon-hero")}
+                    <div>
+                        <h1 style="color: #64FFDA; margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.5px;">
+                            MIMAT-C26 | amb
+                        </h1>
+                        <div style="color: #E2E8F0; font-size: 14px; font-weight: 600; margin-top: 4px;">
+                            Sistema de Monitoreo Inteligente de Meteorología, Análisis de Telemetría y Cuencas
+                        </div>
+                        <div style="color: #94A3B8; font-size: 12px; margin-top: 2px;">
+                            Acueducto Metropolitano de Bucaramanga S.A. E.S.P. • Dirección de Producción & Recursos Hídricos
+                        </div>
                     </div>
                 </div>
                 <div style="text-align: right; margin-top: 5px;">
-                    <span class="badge-status" style="background: rgba(100, 255, 218, 0.15); color: #64FFDA; border: 1px solid #64FFDA;">
-                        ● TELEMETRÍA EN VIVO
+                    <span class="badge-status" style="background: rgba(45, 212, 191, 0.14); color: #2DD4BF; border: 1px solid #2DD4BF; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;">
+                        {lucide_svg("radio", size=13, color="#2DD4BF")} TELEMETRÍA EN VIVO
                     </span>
-                    <div style="color: #8892B0; font-size: 12px; margin-top: 4px;">
-                        {datetime.now(colombia_tz).strftime('%Y-%m-%d %H:%M:%S')} COT
+                    <div style="color: #94A3B8; font-size: 12px; margin-top: 5px; display: flex; align-items: center; justify-content: flex-end; gap: 5px; font-variant-numeric: tabular-nums;">
+                        {lucide_svg("clock", size=13, color="#94A3B8")} {datetime.now(colombia_tz).strftime('%Y-%m-%d %H:%M:%S')} COT
+                    </div>
+                    <div style="margin-top: 4px;">
+                        <span style="background: rgba(56, 189, 248, 0.12); color: #7DD3FC; border: 1px solid rgba(56, 189, 248, 0.25); padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.3px;">Lucide • Meteocons</span>
                     </div>
                 </div>
             </div>
         </div>
-        <div style="background: rgba(10, 25, 47, 0.95); padding: 9px 16px; border-radius: 8px; margin-bottom: 18px; border-left: 4px solid #64FFDA; font-size: 12.5px; color: #E2E8F0; display: flex; align-items: center; gap: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.25);">
-            <span style="background: rgba(100, 255, 218, 0.2); color: #64FFDA; border: 1px solid #64FFDA; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 10px; letter-spacing: 0.5px; white-space: nowrap;">● NOVEDADES EN VIVO</span>
+        <div style="background: linear-gradient(90deg, #071626 0%, #0C2035 100%); padding: 9px 16px; border-radius: 10px; margin-bottom: 16px; border: 1px solid rgba(148, 163, 184, 0.16); border-left: 4px solid #2DD4BF; font-size: 12.5px; color: #E2E8F0; display: flex; align-items: center; gap: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.22);">
+            <span style="background: rgba(45, 212, 191, 0.16); color: #2DD4BF; border: 1px solid #2DD4BF; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 10px; letter-spacing: 0.5px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">{lucide_svg("activity", size=11, color="#2DD4BF")} NOVEDADES EN VIVO</span>
             <span style="line-height: 1.4;">{txt_novedades}</span>
         </div>
         """, unsafe_allow_html=True)
@@ -3891,7 +4205,8 @@ def renderizar_modulo_pronostico_horario_estacion(nombre_estacion, df_actual_row
     df_vista = df_futuro.head(ventana_h).copy()
     # Paralelo en Vivo: Terreno vs Satélite Actual
     row_fc_act = df_vista.iloc[0]
-    ico_sat_act, desc_sat_act = mapear_codigo_wmo(row_fc_act.get('weather_code', 0))
+    es_noche_act = (ahora_dt.hour < 6 or ahora_dt.hour >= 18)
+    mc_sat_act, desc_sat_act, _ = mapear_wmo_a_meteocon(row_fc_act.get('weather_code', 0), es_noche=es_noche_act)
     t_sat_act = float(row_fc_act.get('temperature_2m', 0.0))
     p_sat_act = float(row_fc_act.get('precipitation', 0.0))
     prob_sat_act = int(row_fc_act.get('precipitation_probability', 0) or 0)
@@ -3912,48 +4227,68 @@ def renderizar_modulo_pronostico_horario_estacion(nombre_estacion, df_actual_row
             p_terr = float(df_actual_row.get('precipitacion', 0.0)) if pd.notna(df_actual_row.get('precipitacion')) else 0.0
             v_terr = float(df_actual_row.get('velocidad_viento', 0.0)) if pd.notna(df_actual_row.get('velocidad_viento')) else 0.0
             d_terr = float(df_actual_row.get('direccion_viento', 0.0)) if pd.notna(df_actual_row.get('direccion_viento')) else 0.0
-            txt_terreno = f"🌡️ Temp: <strong>{t_terr:.1f}°C</strong> | 🌧️ Lluvia: <strong>{p_terr:.1f} mm</strong> | 💨 Viento: <strong>{v_terr:.2f} m/s ({v_terr * 3.6:.1f} km/h • {d_terr:.0f}°)</strong>"
+            txt_terreno = (
+                f'{meteocon_img("thermometer-celsius", size=20, alt="Temp")} Temp: <strong>{t_terr:.1f}°C</strong> | '
+                f'{meteocon_img("raindrops", size=20, alt="Lluvia")} Lluvia: <strong>{p_terr:.1f} mm</strong> | '
+                f'{meteocon_img("wind", size=20, alt="Viento")} Viento: <strong>{v_terr:.2f} m/s ({v_terr * 3.6:.1f} km/h • {d_terr:.0f}°)</strong>'
+            )
     else:
         txt_terreno = "📡 Telemetría en proceso de adquisición"
     txt_paralelo_html = (
-        f'<div style="background: rgba(0,80,115,0.06); padding: 12px 18px; border-radius: 10px; border-left: 5px solid #005073; margin: 8px 0 14px 0; font-size: 13px; line-height: 1.6;">'
-        f'<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 4px;">'
+        f'<div style="background: rgba(0,80,115,0.06); padding: 12px 18px; border-radius: 10px; border-left: 5px solid #005073; margin: 8px 0 14px 0; font-size: 13px; line-height: 1.7;">'
+        f'<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">'
         f'<strong style="color: #005073; font-size: 13.5px;">⚖️ PARALELO METEOROLÓGICO EN VIVO: MEDICIÓN EN SUELO VS. ESTIMACIÓN SATELITAL</strong>'
         f'<span class="badge-status" style="background: rgba(0,80,115,0.15); color: #005073; border: 1px solid #005073;">AUTOMATIZACIÓN PYTHON (API + BIGQUERY)</span>'
         f'</div>'
-        f'• <strong>📡 Telemetría en Suelo (Estación Física amb):</strong> {txt_terreno}<br>'
-        f'• <strong>🛰️ Satélite / Modelo Numérico (Open-Meteo):</strong> {ico_sat_act} <strong>{desc_sat_act}</strong> | Temp Prevista: <strong>{t_sat_act:.1f}°C</strong> | Lluvia: <strong>{p_sat_act:.1f} mm/h</strong> | Probabilidad de Lluvia: <strong>{prob_sat_act}%</strong>'
+        f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">• <strong>📡 Telemetría en Suelo (Estación Física amb):</strong> {txt_terreno}</div>'
+        f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px;">• <strong>🛰️ Satélite / Modelo Numérico (Open-Meteo):</strong> {meteocon_img(mc_sat_act, size=32, alt=desc_sat_act)} <strong>{desc_sat_act}</strong> | Temp Prevista: <strong>{t_sat_act:.1f}°C</strong> | Lluvia: <strong>{p_sat_act:.1f} mm/h</strong> | Probabilidad de Lluvia: <strong>{prob_sat_act}%</strong></div>'
         f'</div>'
     )
     st.markdown(txt_paralelo_html, unsafe_allow_html=True)
-    # Carrusel / Tira Horizontal de Tarjetas Horarias
+    # Carrusel / Tira Horizontal de Tarjetas Horarias (Iconografía Meteocons día/noche)
     cards_html = []
     for _, row_h in df_vista.iterrows():
         t_h = row_h['time_dt']
         hora_str = t_h.strftime('%I:%M %p').lower()
         dia_str = t_h.strftime('%a %d')
         w_code = row_h.get('weather_code', 0)
-        ico, desc = mapear_codigo_wmo(w_code)
+        es_noche_h = (t_h.hour < 6 or t_h.hour >= 18)
+        mc_h, desc_h, _ = mapear_wmo_a_meteocon(w_code, es_noche=es_noche_h)
         temp_val = float(row_h.get('temperature_2m', 0.0))
         precip_val = float(row_h.get('precipitation', 0.0))
         prob_val = int(row_h.get('precipitation_probability', 0) or 0)
-        bg_card = "rgba(0, 80, 115, 0.04)" if precip_val < 0.1 else "rgba(0, 204, 150, 0.12)"
-        bdr_card = "#005073" if precip_val < 0.1 else "#00CC96"
-        txt_precip = f"🌧️ {precip_val:.1f} mm" if precip_val > 0 else "☀️ 0.0 mm"
-        color_precip = "#00805A" if precip_val > 0 else "#888"
+        if es_noche_h:
+            bg_card = "linear-gradient(180deg, #062F2A, #0F2937)" if precip_val >= 0.1 else "linear-gradient(180deg, #0F172A, #1E293B)"
+            bdr_card = "#10B981" if precip_val >= 0.1 else "#334155"
+            col_dia = "#94A3B8"
+            col_hora = "#34D399" if precip_val >= 0.1 else "#38BDF8"
+            col_desc = "#CBD5E1"
+            col_temp = "#F8FAFC"
+            color_precip = "#34D399" if precip_val > 0 else "#94A3B8"
+            col_prob = "#38BDF8"
+        else:
+            bg_card = "linear-gradient(180deg, #ECFDF5, #D1FAE5)" if precip_val >= 0.1 else "linear-gradient(180deg, #F8FCFF, #EBF5FB)"
+            bdr_card = "#00CC96" if precip_val >= 0.1 else "#005073"
+            col_dia = "#475569"
+            col_hora = "#047857" if precip_val >= 0.1 else "#005073"
+            col_desc = "#334155"
+            col_temp = "#0F172A"
+            color_precip = "#047857" if precip_val > 0 else "#64748B"
+            col_prob = "#005073"
+        txt_precip = f"{precip_val:.1f} mm" if precip_val > 0 else "0.0 mm"
         card = (
-            f'<div style="flex: 0 0 102px; background: {bg_card}; border: 1px solid {bdr_card}; border-radius: 10px; padding: 10px 6px; text-align: center; font-family: sans-serif; box-shadow: 0 2px 5px rgba(0,0,0,0.04);">'
-            f'<div style="font-size: 11px; font-weight: 700; color: #555;">{dia_str}</div>'
-            f'<div style="font-size: 12px; font-weight: 800; color: #005073; margin-bottom: 2px;">{hora_str}</div>'
-            f'<div style="font-size: 26px; line-height: 1.2; margin: 3px 0;">{ico}</div>'
-            f'<div style="font-size: 10px; color: #444; height: 22px; overflow: hidden; line-height: 1.1; font-weight: 600;">{desc}</div>'
-            f'<div style="font-size: 16px; font-weight: 800; color: #222; margin: 3px 0;">{temp_val:.0f}°C</div>'
+            f'<div class="mimat-fc-card" style="background: {bg_card}; border: 1px solid {bdr_card};">'
+            f'<div style="font-size: 11px; font-weight: 700; color: {col_dia};">{dia_str}</div>'
+            f'<div style="font-size: 12px; font-weight: 800; color: {col_hora}; margin-bottom: 2px;">{hora_str}</div>'
+            f'<div style="height: 46px; display: flex; align-items: center; justify-content: center; margin: 2px 0;">{meteocon_img(mc_h, size=44, alt=desc_h)}</div>'
+            f'<div style="font-size: 10px; color: {col_desc}; height: 24px; overflow: hidden; line-height: 1.15; font-weight: 600;">{desc_h}</div>'
+            f'<div style="font-size: 16.5px; font-weight: 800; color: {col_temp}; margin: 3px 0;">{temp_val:.0f}°C</div>'
             f'<div style="font-size: 11px; font-weight: 700; color: {color_precip};">{txt_precip}</div>'
-            f'<div style="font-size: 10.5px; color: #005073; font-weight: 600;">💧 {prob_val}%</div>'
+            f'<div style="font-size: 10.5px; color: {col_prob}; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 2px; margin-top: 2px;">{meteocon_img("raindrop", size=16, alt="prob")} {prob_val}%</div>'
             f'</div>'
         )
         cards_html.append(card)
-    tira_html = f'<div style="display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 14px 2px; margin-bottom: 8px;">{"".join(cards_html)}</div>'
+    tira_html = f'<div style="display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 14px 2px; margin-bottom: 8px;">{"".join(cards_html)}</div>'
     st.markdown(tira_html, unsafe_allow_html=True)
     # Gráfico interactivo combinado (Plotly Dual-Y)
     fig_comb = make_subplots(specs=[[{"secondary_y": True}]])
@@ -4206,18 +4541,18 @@ if es_grupo_estacion_fisica:
     badge_naturaleza_grupo = (
         '<span style="background: rgba(16,185,129,0.14); color: #065F46; border: 1px solid #10B981; '
         'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;">'
-        '📡 ESTACIÓN FÍSICA CON TELEMETRÍA EN BIGQUERY (SCADA / IDEAM)</span>'
+        f'{lucide_svg("radio", size=13, color="#065F46")} ESTACIÓN FÍSICA CON TELEMETRÍA EN BIGQUERY (SCADA / IDEAM)</span>'
     )
 else:
     badge_naturaleza_grupo = (
         '<span style="background: rgba(2,132,199,0.14); color: #075985; border: 1px solid #0284C7; '
-        'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;">'
-        '📍 LOCACIÓN OPERATIVA (PRONÓSTICO SATELITAL DEDICADO & CENTINELAS)</span>'
+        'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">'
+        f'{lucide_svg("map-pin", size=13, color="#075985")} LOCACIÓN OPERATIVA (PRONÓSTICO SATELITAL DEDICADO & CENTINELAS)</span>'
     )
 
 st.markdown(f"""
 <div style="background: rgba(0,80,115,0.08); padding: 8px 14px; border-radius: 10px; margin-bottom: 8px; border-left: 5px solid #005073; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-    <span style="font-weight: 700; color: #005073; font-size: 14px;">🧭 1. DESPLIEGUE EL GRUPO Y SELECCIONE EL PUNTO (ESTACIONES FÍSICAS SEPARADAS DE LOCACIONES OPERATIVAS):</span>
+    <span style="font-weight: 700; color: #005073; font-size: 14px; display: inline-flex; align-items: center; gap: 6px;">{lucide_svg("compass", size=16, color="#005073")} 1. DESPLIEGUE EL GRUPO Y SELECCIONE EL PUNTO (ESTACIONES FÍSICAS SEPARADAS DE LOCACIONES OPERATIVAS):</span>
     {badge_naturaleza_grupo}
 </div>
 """, unsafe_allow_html=True)
@@ -4290,10 +4625,10 @@ else:
 
 st.sidebar.markdown(
     f"""
-    <div style="background: rgba(0,80,115,0.07); padding: 10px 12px; border-radius: 8px; border-left: 4px solid #005073; margin-top: 8px; margin-bottom: 4px;">
-        <div style="font-size: 12.5px; font-weight: 700; color: #005073;">🚰 Caudal Válvula CRC Bosconia (En Vivo):</div>
-        <div style="font-size: 20px; font-weight: 800; color: #111; margin: 2px 0;">{q_salida_crc_actual:.1f} L/s</div>
-        <div style="font-size: 11px; color: #555;">📡 Telemetría SCADA <code>ET_FIT401</code> (Solo lectura)</div>
+    <div style="background: linear-gradient(145deg, #091929 0%, #0E2236 100%); padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(45, 212, 191, 0.35); border-left: 4px solid #2DD4BF; margin-top: 8px; margin-bottom: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.22); font-variant-numeric: tabular-nums;">
+        <div style="font-size: 11.5px; font-weight: 700; color: #7DD3FC; display: flex; align-items: center; gap: 6px;">{lucide_svg("droplets", size=15, color="#2DD4BF")} Caudal Válvula CRC Bosconia (En Vivo):</div>
+        <div style="font-size: 22px; font-weight: 900; color: #F8FAFC; margin: 3px 0 2px 0; line-height: 1.15;">{q_salida_crc_actual:.1f} <span style="font-size: 13px; font-weight: 700; color: #2DD4BF;">L/s</span></div>
+        <div style="font-size: 10.5px; color: #94A3B8; display: flex; align-items: center; gap: 4px;">{lucide_svg("radio", size=11, color="#94A3B8")} Telemetría SCADA <code style="color: #E2E8F0; background: rgba(148,163,184,0.14); padding: 0 4px; border-radius: 4px;">ET_FIT401</code> (Solo lectura)</div>
     </div>
     """,
     unsafe_allow_html=True
@@ -5762,48 +6097,55 @@ def render_panel_alertas_tempranas_sat():
     info_mar = evaluar_estacion_met("La_Mariana", "La Mariana (Cresta Divisoria)", "2,436 msnm", "Filo Divisorio Río Frío - Tona")
     info_yer = evaluar_estacion_met("Yerbabuena", "Yerbabuena (Alta Montaña)", "3,380 msnm", "Divisoria Tona / Charta / Vetas")
     # Diagnóstico territorial general más severo
+    es_noche_sat = (ahora_dt.hour < 6 or ahora_dt.hour >= 18)
     estados_red = [sur_semaforo, emb_semaforo, info_mon["sem"], info_paj["sem"], info_veg["sem"], info_mar["sem"], info_yer["sem"]]
     if "ROJA" in estados_red:
         banner_bg = "linear-gradient(135deg, rgba(80, 10, 10, 0.95), rgba(40, 5, 5, 0.98))"
         banner_border = "#FF4B4B"
         banner_icono = "🚨"
+        banner_mc = "code-red"
         banner_titulo = "CONDICIÓN CRÍTICA EN RED DE CUENCAS — ALERTA ROJA ACTIVA"
         banner_sub = "Creciente confirmada en Río Suratá o precipitaciones torrenciales extremas. Atención prioritaria en Bocatoma Bosconia."
     elif "NARANJA" in estados_red:
         banner_bg = "linear-gradient(135deg, rgba(70, 35, 5, 0.95), rgba(35, 15, 2, 0.98))"
         banner_border = "#FF8000"
         banner_icono = "⚠️"
+        banner_mc = "code-orange"
         banner_titulo = "VIGILANCIA HIDROLÓGICA ACTIVA — ALERTA NARANJA"
         banner_sub = "Lluvias de consideración en cuencas aportantes. Alistar purga en desarenadores e inspección de rejillas."
     elif emb_semaforo == "REBOSE":
         banner_bg = "linear-gradient(135deg, rgba(5, 40, 60, 0.95), rgba(2, 20, 35, 0.98))"
         banner_border = "#00BFFF"
         banner_icono = "🌊"
+        banner_mc = "raindrops"
         banner_titulo = f"EMBALSE DE TONA EN VERTIMIENTO ACTIVO (+{int(round(h_rebose*100))} cm MORNING GLORY)"
         banner_sub = f"Cota calibrada {cota_emb:.2f} msnm. Descarga activa de ~{q_mg_ls:,.0f} L/s por cascadas y piscina de aquietamiento hacia Puente Tona."
     elif "AMARILLA" in estados_red or emb_semaforo == "PRE_REBOSE":
         banner_bg = "linear-gradient(135deg, rgba(60, 50, 5, 0.95), rgba(30, 25, 2, 0.98))"
         banner_border = "#FFBB00"
         banner_icono = "⚡"
+        banner_mc = "code-yellow"
         banner_titulo = "AVISO DE PRECAUCIÓN — MONITOREO REFORZADO"
         banner_sub = "Ascenso moderado de caudales o proximidad a cota de vertimiento. Sin afectación sobre captaciones."
     elif "VERDE" in estados_red:
         banner_bg = "linear-gradient(135deg, rgba(5, 45, 30, 0.92), rgba(2, 25, 15, 0.98))"
         banner_border = "#00CC96"
         banner_icono = "🌧️"
+        banner_mc = "rain"
         banner_titulo = "PRECIPITACIONES ACTIVAS EN CUENCA — RÉGIMEN LLUVIOSO NORMAL"
         banner_sub = "Lluvias activas registradas en subcuencas aportantes dentro de umbrales normales. Captación y conducción estables."
     else:
         banner_bg = "linear-gradient(135deg, rgba(20, 26, 36, 0.92), rgba(12, 17, 26, 0.98))"
         banner_border = "#64748B"
         banner_icono = "☀️"
+        banner_mc = "clear-night" if es_noche_sat else "clear-day"
         banner_titulo = "CONDICIÓN HIDROLÓGICA ESTABLE — TIEMPO SECO GENERALIZADO"
         banner_sub = "Caudales en régimen base estable, sin precipitaciones en cuencas y red telemétrica transmitiendo 24/7."
     st.markdown(f"""
     <div style="background: {banner_bg}; border-left: 6px solid {banner_border}; border-radius: 12px; padding: 18px 22px; margin-bottom: 20px; box-shadow: 0 4px 18px rgba(0,0,0,0.35);">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
             <div style="display: flex; align-items: center; gap: 14px;">
-                <span style="font-size: 32px;">{banner_icono}</span>
+                {meteocon_img(banner_mc, size=48, alt=banner_titulo, css_class="meteocon-icon meteocon-hero")}
                 <div>
                     <h3 style="color: #FFFFFF; margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.3px;">
                         {banner_titulo}
@@ -5837,8 +6179,8 @@ def render_panel_alertas_tempranas_sat():
                     <div style="color: #64FFDA; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
                         ESTACIÓN FLUVIAL PRINCIPAL • FEWS IDEAM 0023197700
                     </div>
-                    <h3 style="color: #FFFFFF; margin: 2px 0 0 0; font-size: 20px; font-weight: 800;">
-                        🏞️ Río Suratá — Majadas
+                    <h3 style="color: #FFFFFF; margin: 2px 0 0 0; font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
+                        {meteocon_img(obtener_meteocon_semaforo(sur_semaforo), size=40, alt=sur_semaforo)} Río Suratá — Majadas
                     </h3>
                     <div style="color: #94A3B8; font-size: 11.5px;">Sector Majadas • Aguas abajo Puente Tona • ~1.8 km a Toma Bosconia</div>
                 </div>
@@ -5880,8 +6222,8 @@ def render_panel_alertas_tempranas_sat():
                     <div style="color: #38BDF8; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
                         ESTRUCTURA DE REGULACIÓN • RADAR OTT
                     </div>
-                    <h3 style="color: #FFFFFF; margin: 2px 0 0 0; font-size: 20px; font-weight: 800;">
-                        🌊 Embalse de Tona & Rebosadero
+                    <h3 style="color: #FFFFFF; margin: 2px 0 0 0; font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
+                        {meteocon_img("raindrops" if emb_semaforo == "REBOSE" else ("code-yellow" if emb_semaforo == "PRE_REBOSE" else "raindrop"), size=40, alt=emb_semaforo)} Embalse de Tona & Rebosadero
                     </h3>
                     <div style="color: #94A3B8; font-size: 11.5px;">Cresta Morning Glory: 885.75 msnm • Entrega a Cascadas y Piscina de Aquietamiento</div>
                 </div>
@@ -5932,14 +6274,17 @@ def render_panel_alertas_tempranas_sat():
                     </div>
                     {info_i['badge_html']}
                 </div>
-                <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
-                    <div>
-                        <div style="color: #94A3B8; font-size: 10.5px;">Lluvia Última Hora</div>
-                        <div style="color: #FFFFFF; font-size: 22px; font-weight: 900;">{info_i['lluvia']:.1f} <span style="font-size: 12px; color: {'#00CC96' if info_i['lluvia'] > 0 else '#94A3B8'};">mm/h</span></div>
+                <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        {meteocon_img(obtener_meteocon_estado_estacion(info_i['sem'], info_i['lluvia'], es_noche=es_noche_sat), size=44, alt=info_i['sem'])}
+                        <div>
+                            <div style="color: #94A3B8; font-size: 10.5px;">Lluvia Última Hora</div>
+                            <div style="color: #FFFFFF; font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums;">{info_i['lluvia']:.1f} <span style="font-size: 12px; color: {'#00CC96' if info_i['lluvia'] > 0 else '#94A3B8'};">mm/h</span></div>
+                        </div>
                     </div>
                     <div style="text-align: right;">
                         <div style="color: #94A3B8; font-size: 10.5px;">Temperatura / Hum</div>
-                        <div style="color: #CBD5E1; font-size: 13px; font-weight: 700;">{info_i['temp']:.1f}°C • {info_i['hum']:.0f}%</div>
+                        <div style="color: #CBD5E1; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-variant-numeric: tabular-nums;">{meteocon_img("thermometer-celsius", size=18, alt="T")}{info_i['temp']:.1f}°C • {meteocon_img("humidity", size=18, alt="HR")}{info_i['hum']:.0f}%</div>
                     </div>
                 </div>
                 <div style="font-size: 11px; color: #CBD5E1; background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 8px;">
@@ -5976,14 +6321,17 @@ def render_panel_alertas_tempranas_sat():
                     </div>
                     {info_s['badge_html']}
                 </div>
-                <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
-                    <div>
-                        <div style="color: #94A3B8; font-size: 10.5px;">{lluvia_lbl}</div>
-                        <div style="color: #FFFFFF; font-size: 22px; font-weight: 900;">{info_s['lluvia']:.1f} <span style="font-size: 12px; color: {'#00CC96' if info_s['lluvia'] > 0 else '#38BDF8'};">mm/h</span></div>
+                <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        {meteocon_img(obtener_meteocon_estado_estacion(info_s['sem'], info_s['lluvia'], es_noche=es_noche_sat), size=44, alt=info_s['sem'])}
+                        <div>
+                            <div style="color: #94A3B8; font-size: 10.5px;">{lluvia_lbl}</div>
+                            <div style="color: #FFFFFF; font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums;">{info_s['lluvia']:.1f} <span style="font-size: 12px; color: {'#00CC96' if info_s['lluvia'] > 0 else '#38BDF8'};">mm/h</span></div>
+                        </div>
                     </div>
                     <div style="text-align: right;">
                         <div style="color: #94A3B8; font-size: 10.5px;">{origen_lbl}</div>
-                        <div style="color: #CBD5E1; font-size: 13px; font-weight: 700;">{info_s['temp']:.1f}°C • {info_s['hum']:.0f}%</div>
+                        <div style="color: #CBD5E1; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-variant-numeric: tabular-nums;">{meteocon_img("thermometer-celsius", size=18, alt="T")}{info_s['temp']:.1f}°C • {meteocon_img("humidity", size=18, alt="HR")}{info_s['hum']:.0f}%</div>
                     </div>
                 </div>
                 <div style="font-size: 11px; color: #CBD5E1; background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 8px;">
@@ -8534,6 +8882,204 @@ def render_eventos_significativos_estadisticas():
                 mime="text/csv"
             )
 # ============================================================
+# 7B. VISTA COMBINADA EJECUTIVA (LUCIDE ISC + METEOCONS MIT)
+# ============================================================
+@st.cache_data(ttl=120)
+def obtener_resumen_rapido_red_meteo():
+    """Consulta liviana (ventana 24h) de las 5 estaciones meteorológicas para el resumen ejecutivo."""
+    resumen = {}
+    try:
+        q_red = """
+        WITH base AS (
+            SELECT
+                id_estacion,
+                SAFE_CAST(timestamp AS TIMESTAMP) AS ts,
+                SAFE_CAST(temperatura AS FLOAT64) AS temp,
+                SAFE_CAST(humedad AS FLOAT64) AS hum,
+                SAFE_CAST(presion AS FLOAT64) AS pres,
+                SAFE_CAST(precipitacion AS FLOAT64) AS precip,
+                LAG(SAFE_CAST(precipitacion AS FLOAT64)) OVER(PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) AS prev_p,
+                LAG(SAFE_CAST(temperatura AS FLOAT64)) OVER(PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) AS prev_t,
+                LAG(SAFE_CAST(humedad AS FLOAT64)) OVER(PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) AS prev_h
+            FROM `gen-lang-client-0342049346.amb_hidrologia.telemetria_estaciones`
+            WHERE id_estacion IN ('La_Mariana', 'Yerbabuena', 'Vegas_del_Quemado', 'El_Pajal', 'Monsalve')
+              AND SAFE_CAST(timestamp AS TIMESTAMP) >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
+              AND NOT (
+                  IFNULL(SAFE_CAST(temperatura AS FLOAT64), 0) = 0
+                  AND IFNULL(SAFE_CAST(humedad AS FLOAT64), 0) = 0
+                  AND IFNULL(SAFE_CAST(presion AS FLOAT64), 0) = 0
+              )
+        ),
+        limpia AS (
+            SELECT
+                id_estacion,
+                ts,
+                temp,
+                hum,
+                pres,
+                CASE
+                    WHEN precip IS NULL OR precip < 0 OR precip > 95 THEN 0.0
+                    WHEN precip > 0 AND precip < 10 AND precip = prev_p AND temp = prev_t AND hum = prev_h THEN 0.0
+                    ELSE precip
+                END AS p_limpia
+            FROM base
+            WHERE hum IS NULL OR hum > 1.0
+        )
+        SELECT
+            id_estacion,
+            ROUND(IFNULL(SUM(p_limpia), 0.0), 1) AS p_24h,
+            ARRAY_AGG(temp IGNORE NULLS ORDER BY ts DESC LIMIT 1)[SAFE_OFFSET(0)] AS temp_ult,
+            ARRAY_AGG(hum IGNORE NULLS ORDER BY ts DESC LIMIT 1)[SAFE_OFFSET(0)] AS hum_ult,
+            ARRAY_AGG(pres IGNORE NULLS ORDER BY ts DESC LIMIT 1)[SAFE_OFFSET(0)] AS pres_ult,
+            MAX(ts) AS ult_ts
+        FROM limpia
+        GROUP BY id_estacion
+        """
+        for r in client.query(q_red).result():
+            eid = str(r.get("id_estacion"))
+            resumen[eid] = {
+                "p_24h": float(r.get("p_24h") or 0.0),
+                "temp": float(r.get("temp_ult")) if r.get("temp_ult") is not None else None,
+                "hum": float(r.get("hum_ult")) if r.get("hum_ult") is not None else None,
+                "pres": float(r.get("pres_ult")) if r.get("pres_ult") is not None else None,
+                "ult_ts": r.get("ult_ts"),
+            }
+    except Exception:
+        return {}
+    return resumen
+
+
+def render_vista_combinada_ejecutiva_mimat(q_crc_actual_ls: float, expanded_red: bool = False):
+    """Franja ejecutiva combinada (4 KPIs Lucide + cuadrícula 3x2 Meteocons) sin alterar textos literales."""
+    ahora_ev = datetime.now(colombia_tz)
+    es_noche_ev = (ahora_ev.hour < 6 or ahora_ev.hour >= 18)
+    try:
+        info_maj = sincronizar_fews_ideam_surata_bigquery()
+        q_sur_ls = float(info_maj.get('caudal_ls', 0.0) or 0.0)
+        h_sur_m = float(info_maj.get('nivel_m', 0.0) or 0.0)
+    except Exception:
+        q_sur_ls, h_sur_m = 0.0, 0.0
+    try:
+        cota_emb = float(get_cota_embalse_actual_segura())
+        hidro_emb = calcular_hidraulica_embalse(cota_emb, q_ptap_ls=0.0)
+    except Exception:
+        cota_emb = 885.75
+        hidro_emb = {"volumen_util_hm3": 0.0, "porcentaje_util": 0.0, "q_rebose_ls": 0.0}
+    res_met = obtener_resumen_rapido_red_meteo()
+    est_specs = [
+        ("La_Mariana", "La Mariana", "2,436 msnm · Río Frío"),
+        ("Yerbabuena", "Yerbabuena", "3,380 msnm · Páramo"),
+        ("Vegas_del_Quemado", "Vegas del Quemado", "1,759 msnm · Valle Arnania"),
+        ("El_Pajal", "El Pajal", "2,163 msnm · Golondrinas"),
+        ("Monsalve", "Monsalve", "3,339 msnm · Páramo Santurbán"),
+    ]
+    p24_max = 0.0
+    est_max_lbl = "Sin lluvia activa"
+    hum_max = 0.0
+    for eid, elbl, _ in est_specs:
+        d = res_met.get(eid)
+        if d:
+            p_v = float(d.get("p_24h") or 0.0)
+            if p_v > p24_max or (p24_max == 0.0 and est_max_lbl == "Sin lluvia activa" and d.get("hum") is not None):
+                p24_max = p_v
+                est_max_lbl = elbl
+                hum_max = float(d.get("hum") or 0.0)
+    crc_estado_lbl = "Descarga activa" if float(q_crc_actual_ls or 0.0) > 30.0 else "Salida pasiva"
+    st.markdown(f"""
+    <div class="mimat-kpi-grid">
+        <div class="mimat-kpi-card">
+            <div class="mimat-kpi-badge" style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);">
+                {lucide_svg("droplets", size=20, color="#38BDF8")}
+            </div>
+            <div>
+                <div style="color: #94A3B8; font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">Caudal Suratá</div>
+                <div style="color: #F8FAFC; font-size: 21px; font-weight: 900; line-height: 1.15;">{q_sur_ls:,.0f} <span style="font-size: 12.5px; color: #38BDF8; font-weight: 700;">L/s</span></div>
+                <div style="color: #CBD5E1; font-size: 11px;">{q_sur_ls / 1000.0:.2f} m³/s · mira {h_sur_m:.2f} m</div>
+            </div>
+        </div>
+        <div class="mimat-kpi-card">
+            <div class="mimat-kpi-badge" style="background: rgba(45, 212, 191, 0.14); border: 1px solid rgba(45, 212, 191, 0.35);">
+                {lucide_svg("waves", size=20, color="#2DD4BF")}
+            </div>
+            <div>
+                <div style="color: #94A3B8; font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">Embalse Tona</div>
+                <div style="color: #F8FAFC; font-size: 21px; font-weight: 900; line-height: 1.15;">{cota_emb:.2f} <span style="font-size: 12.5px; color: #2DD4BF; font-weight: 700;">msnm</span></div>
+                <div style="color: #CBD5E1; font-size: 11px;">Volumen útil {hidro_emb.get('volumen_util_hm3', 0.0):.2f} hm³ · {hidro_emb.get('porcentaje_util', 0.0):.1f}%</div>
+            </div>
+        </div>
+        <div class="mimat-kpi-card">
+            <div class="mimat-kpi-badge" style="background: rgba(251, 191, 36, 0.14); border: 1px solid rgba(251, 191, 36, 0.35);">
+                {lucide_svg("cloud-rain", size=20, color="#FBBF24")}
+            </div>
+            <div>
+                <div style="color: #94A3B8; font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">Lluvia 24 h (Máx. Red)</div>
+                <div style="color: #F8FAFC; font-size: 21px; font-weight: 900; line-height: 1.15;">{p24_max:.1f} <span style="font-size: 12.5px; color: #FBBF24; font-weight: 700;">mm</span></div>
+                <div style="color: #CBD5E1; font-size: 11px;">{est_max_lbl} · {hum_max:.0f}% HR</div>
+            </div>
+        </div>
+        <div class="mimat-kpi-card">
+            <div class="mimat-kpi-badge" style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);">
+                {lucide_svg("gauge", size=20, color="#38BDF8")}
+            </div>
+            <div>
+                <div style="color: #94A3B8; font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">Válvula CRC Bosconia</div>
+                <div style="color: #F8FAFC; font-size: 21px; font-weight: 900; line-height: 1.15;">{float(q_crc_actual_ls or 0.0):.1f} <span style="font-size: 12.5px; color: #38BDF8; font-weight: 700;">L/s</span></div>
+                <div style="color: #CBD5E1; font-size: 11px;">SCADA ET_FIT401 · {crc_estado_lbl}</div>
+            </div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    with st.expander("🌐 Resumen de Red Hidrometeorológica (6 Nodos · Meteocons Animados)", expanded=expanded_red):
+        cards_red = []
+        for eid, elbl, esub in est_specs:
+            d = res_met.get(eid)
+            if d:
+                p_v = float(d.get("p_24h") or 0.0)
+                t_txt = f"{d['temp']:.1f} °C" if d.get("temp") is not None else "s/d"
+                h_txt = f"{d['hum']:.0f}% HR" if d.get("hum") is not None else "s/d"
+                sem_c = "VERDE" if p_v >= 0.5 else "SECO"
+                mc_c = obtener_meteocon_estado_estacion(sem_c, min(p_v, 5.0 if p_v >= 3.0 else p_v), es_noche=es_noche_ev)
+                p_txt = f"{p_v:.1f} mm"
+            else:
+                mc_c = "partly-cloudy-night" if es_noche_ev else "partly-cloudy-day"
+                t_txt, h_txt, p_txt = "s/d", "s/d", "s/d"
+            cards_red.append(
+                f'<div class="mimat-net-card">'
+                f'{meteocon_img(mc_c, size=44, alt=elbl)}'
+                f'<div style="min-width: 0;">'
+                f'<div style="color: #F8FAFC; font-size: 14px; font-weight: 800; line-height: 1.2;">{elbl}</div>'
+                f'<div style="color: #94A3B8; font-size: 11px; margin-bottom: 4px;">{esub}</div>'
+                f'<div><span class="mimat-chip">{t_txt}</span><span class="mimat-chip">{h_txt}</span><span class="mimat-chip">{p_txt}</span></div>'
+                f'</div></div>'
+            )
+        emb_mc = "raindrops" if float(hidro_emb.get("q_rebose_ls", 0.0) or 0.0) > 0 else "raindrop"
+        cards_red.append(
+            f'<div class="mimat-net-card" style="border-color: rgba(45, 212, 191, 0.3);">'
+            f'{meteocon_img(emb_mc, size=44, alt="Embalse Tona")}'
+            f'<div style="min-width: 0;">'
+            f'<div style="color: #F8FAFC; font-size: 14px; font-weight: 800; line-height: 1.2;">Embalse Tona</div>'
+            f'<div style="color: #94A3B8; font-size: 11px; margin-bottom: 4px;">885.75 msnm · Vaso regulador</div>'
+            f'<div><span class="mimat-chip">{cota_emb:.2f} msnm</span>'
+            f'<span class="mimat-chip">{hidro_emb.get("porcentaje_util", 0.0):.1f}% útil</span>'
+            f'<span class="mimat-chip">Rebose {hidro_emb.get("q_rebose_ls", 0.0):,.0f} L/s</span></div>'
+            f'</div></div>'
+        )
+        st.markdown(f'<div class="mimat-net-grid">{"".join(cards_red)}</div>', unsafe_allow_html=True)
+        st.markdown(f"""
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 4px;">
+            <div style="background: rgba(9, 25, 41, 0.92); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 10px; padding: 10px 14px;">
+                <div style="color: #7DD3FC; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 5px;">{lucide_svg("layers", size=13, color="#7DD3FC")} Lucide (ISC) — Interfaz</div>
+                <div style="color: #CBD5E1; font-size: 11.5px; margin-top: 3px;">KPIs, navegación, insignias y paneles técnicos con trazo lineal uniforme 24×24 SVG inline (sin JS externo).</div>
+            </div>
+            <div style="background: rgba(9, 25, 41, 0.92); border: 1px solid rgba(45, 212, 191, 0.22); border-radius: 10px; padding: 10px 14px;">
+                <div style="color: #2DD4BF; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 5px;">{lucide_svg("cloud-rain", size=13, color="#2DD4BF")} Meteocons (MIT) — Clima Animado</div>
+                <div style="color: #CBD5E1; font-size: 11.5px; margin-top: 3px;">Iconos meteorológicos animados en tarjetas de estación, encabezado y pronóstico por horas (estilos Fill y Line).</div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+# ============================================================
 # 8. PESTAÑAS PRINCIPALES DEL SISTEMA (8 PESTAÑAS)
 # ============================================================
 tab_situacion, tab_embalse_2026, tab_radar_72h, tab_series, tab_ia, tab_resumen_alertas, tab_eventos, tab_matematica = st.tabs([
@@ -8550,6 +9096,7 @@ tab_situacion, tab_embalse_2026, tab_radar_72h, tab_series, tab_ia, tab_resumen_
 # TAB 1: SITUACIÓN ACTUAL
 # ------------------------------------------------------------
 with tab_situacion:
+    render_vista_combinada_ejecutiva_mimat(q_salida_crc_actual, expanded_red=False)
     if not df_actual.empty:
         row = df_actual.iloc[0]
         st.subheader(f"📡 Telemetría en Vivo: {seleccion.replace('_', ' ')}")
@@ -8577,7 +9124,7 @@ with tab_situacion:
             if hidro["excedente_rebose"] > 0:
                 st.markdown(f"""
                 <div class="alert-box alert-green" style="border-left: 5px solid #00CC96; background: rgba(0, 204, 150, 0.12);">
-                    <span style="font-size: 24px;">🌊</span>
+                    {meteocon_img("raindrops", size=40, alt="Rebose activo")}
                     <div>
                         <strong>ESTADO: ALTA DISPONIBILIDAD HÍDRICA — REBOSE ACTIVO HACIA PUENTE TONA (+{hidro['excedente_rebose']:.2f} msnm)</strong><br>
                         Cota calibrada en <strong>{cota_actual:.2f} msnm</strong>. Entregando aproximadamente <strong>~{hidro['q_rebose_m3_s']:.2f} m³/s (~{hidro['q_rebose_ls']:,.0f} L/s)</strong> <em>[dato aproximado en proceso de calibración empírica]</em> por el pozo Morning Glory hacia Puente Tona (confluencia con Río Suratá, aguas arriba de Majadas). Mayor disponibilidad de agua cruda para PTAP Bosconia y futura PTAP Los Angelinos.
@@ -8587,7 +9134,7 @@ with tab_situacion:
             elif abs(hidro["excedente_rebose"]) < 0.01:
                 st.markdown(f"""
                 <div class="alert-box alert-green">
-                    <span style="font-size: 24px;">🟢</span>
+                    {meteocon_img("code-green", size=38, alt="Capacidad máxima")}
                     <div>
                         <strong>ESTADO: EMBALSE A CAPACIDAD MÁXIMA (885.75 msnm)</strong><br>
                         Nivel exacto al labio del vertedero. Sin rebose activo (0 L/s). Capacidad útil al 100%.
@@ -8597,7 +9144,7 @@ with tab_situacion:
             else:
                 st.markdown(f"""
                 <div class="alert-box alert-green">
-                    <span style="font-size: 24px;">🟢</span>
+                    {meteocon_img("code-green", size=38, alt="Operación normal")}
                     <div>
                         <strong>ESTADO: OPERACIÓN NORMAL (EXTRACCIÓN ACTIVA HACIA CRC BOSCONIA)</strong><br>
                         Cota calibrada en <strong>{cota_actual:.2f} msnm</strong>. Descenso total acumulado de <strong>{abs(descenso_total_cm):.1f} cm</strong> ({abs(hidro['excedente_rebose']):.2f} msnm bajo vertedero). Volumen acumulado entregado: <strong>{vol_entregado_total_m3:,.0f} m³</strong> en <strong>{txt_maniobra_largo}</strong>. Capacidad útil al <strong>{hidro['porcentaje_util']:.1f}%</strong> ({hidro['volumen_util_hm3']:.2f} hm³).
@@ -9118,6 +9665,25 @@ with tab_situacion:
                 </div>
                 """, unsafe_allow_html=True)
 
+            es_noche_nodo = (datetime.now(colombia_tz).hour < 6 or datetime.now(colombia_tz).hour >= 18)
+            mc_nodo_cond = "rain" if p_now >= 0.5 else ("clear-night" if es_noche_nodo else "clear-day")
+            st.markdown(f"""
+            <div class="mimat-live-strip" style="background: linear-gradient(135deg, #0A192F 0%, #112240 100%); border: 1px solid rgba(100,255,218,0.28); color: #E2E8F0;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    {meteocon_img(mc_nodo_cond, size=42, alt="Condición local")}
+                    <div>
+                        <div style="font-size: 11px; color: #64FFDA; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;">Condición Atmosférica Local</div>
+                        <div style="font-size: 14px; font-weight: 700; color: #FFFFFF;">{'Lluvia activa en el punto' if p_now >= 0.5 else 'Tiempo seco en el punto'} • {meta_nodo['altitud_msnm']:,.0f} msnm</div>
+                    </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("raindrops", size=22, alt="Lluvia")} {p_now:.1f} mm/h</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("thermometer-celsius", size=22, alt="Temp")} {t_now:.1f} °C</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("humidity", size=22, alt="Hum")} {h_now:.0f}%</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("wind", size=22, alt="Viento")} {v_now / 3.6:.2f} m/s ({v_now:.1f} km/h)</span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
             kc1, kc2, kc3, kc4 = st.columns(4)
             kc1.metric("🌧️ Precipitación Actual In Situ", f"{p_now:.1f} mm/h", delta="Tiempo seco en el punto" if p_now == 0 else "Lluvia activa en el punto")
             kc2.metric("🌡️ Temperatura In Situ", f"{t_now:.1f} °C", delta=f"Cota: {meta_nodo['altitud_msnm']:,.2f} msnm")
@@ -9217,6 +9783,38 @@ with tab_situacion:
             pres_val = float(pres_raw) if es_presion_fisica else calcular_presion_atmosferica_hpa(alt_est, t_val)
             tendencia_baro = calcular_tendencia_barometrica(df_hist, alt_est, pres_val, t_val)
             ayuda_pres = f"{'📡 Barómetro Físico de Estación' if es_presion_fisica else f'🧭 Estimación Barométrica ISA/OMM ({alt_est:,.0f} msnm)'} | Tendencia: {tendencia_baro['delta_str']} | Diagnóstico: {tendencia_baro['diagnostico']} (Modelo Predictivo Baro-Trend en Aprendizaje Continuo)"
+            u_strip = umbrales.get(seleccion, {"amarilla": 15.0, "naranja": 25.0, "roja": 40.0})
+            if p_eval_semaforo >= u_strip.get("roja", 40.0):
+                sem_strip = "ROJA"
+            elif p_eval_semaforo >= u_strip.get("naranja", 25.0):
+                sem_strip = "NARANJA"
+            elif p_eval_semaforo >= u_strip.get("amarilla", 15.0):
+                sem_strip = "AMARILLA"
+            elif lluvia_1h >= 0.5:
+                sem_strip = "VERDE"
+            else:
+                sem_strip = "SECO"
+            es_noche_est = (ahora_col.hour < 6 or ahora_col.hour >= 18)
+            mc_est_strip = obtener_meteocon_estado_estacion(sem_strip, lluvia_1h, es_noche=es_noche_est)
+            st.markdown(f"""
+            <div class="mimat-live-strip" style="background: linear-gradient(135deg, #0A192F 0%, #112240 100%); border: 1px solid rgba(100,255,218,0.28); color: #E2E8F0;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    {meteocon_img(mc_est_strip, size=44, alt=sem_strip)}
+                    <div>
+                        <div style="font-size: 11px; color: #64FFDA; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;">{'Sensor Virtual Activo' if sensor_virt else 'Telemetría Física en Vivo'}</div>
+                        <div style="font-size: 14px; font-weight: 700; color: #FFFFFF;">{seleccion.replace('_', ' ')} • {alt_est:,.0f} msnm</div>
+                    </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 7px;">
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("thermometer-celsius", size=22, alt="Temp")} {t_val:.1f} °C</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("raindrops", size=22, alt="Lluvia 1h")} {lluvia_1h:.1f} mm/h</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("humidity", size=22, alt="Humedad")} {h_val:.1f}%</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("barometer", size=22, alt="Presión")} {pres_val:.1f} hPa</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("wind", size=22, alt="Viento")} {v_val:.2f} m/s ({v_val * 3.6:.1f} km/h)</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);">{meteocon_img("compass", size=22, alt="Dirección")} {d_val:.0f}°</span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
             c1, c2, c3, c4, c5, c6, c7 = st.columns(7)
             if sensor_virt:
                 c1.metric("🌡️ Temp (Virtual)", f"{t_val:.1f} °C", help="Estimada por gradiente altimétrico vertical (-0.65°C/100m) desde estación de referencia")
@@ -9469,6 +10067,29 @@ with tab_radar_72h:
             t_max_fc = df_fc['temperature_2m'].max()
             t_min_fc = df_fc['temperature_2m'].min()
             v_max_fc = df_fc['wind_speed_10m'].max()
+            wmo_dom_24h = 0
+            if 'weather_code' in df_24h_fc.columns and not df_24h_fc['weather_code'].dropna().empty:
+                wmo_dom_24h = int(pd.to_numeric(df_24h_fc['weather_code'], errors='coerce').fillna(0).max())
+            elif 'weather_code' in df_fc.columns and not df_fc['weather_code'].dropna().empty:
+                wmo_dom_24h = int(pd.to_numeric(df_fc['weather_code'], errors='coerce').fillna(0).max())
+            mc_dom_24h, desc_dom_24h, _ = mapear_wmo_a_meteocon(wmo_dom_24h, es_noche=False)
+            st.markdown(f"""
+            <div class="mimat-live-strip" style="background: linear-gradient(135deg, #002A4A 0%, #005073 100%); border: 1px solid rgba(100,255,218,0.3); color: #F8FAFC;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    {meteocon_img(mc_dom_24h, size=44, alt=desc_dom_24h, css_class="meteocon-icon meteocon-hero")}
+                    <div>
+                        <div style="font-size: 11px; color: #64FFDA; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;">Condición Dominante 24h (ECMWF/GFS)</div>
+                        <div style="font-size: 14.5px; font-weight: 800; color: #FFFFFF;">{desc_dom_24h} • {seleccion.replace('_', ' ')}</div>
+                    </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 7px;">
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);">{meteocon_img("raindrops", size=20, alt="24h")} 24h: {lluvia_24h:.1f} mm</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);">{meteocon_img("raindrops", size=20, alt="72h")} 72h: {lluvia_72h:.1f} mm</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);">{meteocon_img("thermometer-celsius", size=20, alt="Temp")} {t_min_fc:.1f} / {t_max_fc:.1f} °C</span>
+                    <span class="mimat-live-pill" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);">{meteocon_img("wind", size=20, alt="Viento")} {v_max_fc / 3.6:.2f} m/s ({v_max_fc:.1f} km/h)</span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
             if seleccion == "Embalse":
                 vol_espejo_m3 = lluvia_72h * 462.0
                 mc1, mc2, mc3, mc4 = st.columns(4)
