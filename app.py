@@ -614,46 +614,136 @@ METEOCONS_ESTILO_ACTIVO = "line" if "Line" in estilo_meteocons_sel else "fill"
 # ============================================================
 # TEMA GLOBAL DUAL: SCADA DARK INTEGRAL (LUCIDE + METEOCONS) VS. PORTAL 110 AÑOS
 # ============================================================
-PLOTLY_TEMPLATE_ACTIVO = "plotly_white" if es_110 else "plotly_dark"
-if not es_110:
+PLOTLY_TEMPLATE_ACTIVO = "plotly_dark"
+try:
+    _bg_paper_pl = "#07223B" if es_110 else "#081726"
+    _bg_plot_pl = "#051B30" if es_110 else "#06121E"
+    pio.templates["plotly_dark"].layout.update(
+        paper_bgcolor=_bg_paper_pl,
+        plot_bgcolor=_bg_plot_pl,
+        font=dict(color="#E2E8F0", family="Inter, sans-serif"),
+        title=dict(font=dict(color="#F8FAFC", size=14)),
+        xaxis=dict(gridcolor="rgba(148, 163, 184, 0.14)", zerolinecolor="rgba(148, 163, 184, 0.22)", tickfont=dict(color="#CBD5E1")),
+        yaxis=dict(gridcolor="rgba(148, 163, 184, 0.14)", zerolinecolor="rgba(148, 163, 184, 0.22)", tickfont=dict(color="#CBD5E1")),
+        legend=dict(bgcolor="rgba(6, 18, 30, 0.80)", bordercolor="rgba(148, 163, 184, 0.22)", borderwidth=1, font=dict(color="#E2E8F0")),
+        colorway=["#38BDF8", "#2DD4BF", "#FBBF24", "#A78BFA", "#FB7185", "#34D399"],
+    )
+    pio.templates.default = "plotly_dark"
+except Exception:
+    pio.templates.default = "plotly_dark"
+
+def mostrar_grafica_plotly(fig, *args, **kwargs):
+    """Renderiza gráficas Plotly con fondo oscuro SCADA uniforme (theme=None evita sobrescritura clara de Streamlit)."""
+    kwargs["theme"] = None
+    _paper_c = "#07223B" if es_110 else "#081726"
+    _plot_c = "#051B30" if es_110 else "#06121E"
     try:
-        pio.templates["plotly_dark"].layout.update(
-            paper_bgcolor="rgba(8, 23, 38, 0.96)",
-            plot_bgcolor="rgba(6, 18, 30, 0.92)",
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor=_paper_c,
+            plot_bgcolor=_plot_c,
             font=dict(color="#E2E8F0", family="Inter, sans-serif"),
-            title=dict(font=dict(color="#F8FAFC", size=14)),
-            xaxis=dict(gridcolor="rgba(148, 163, 184, 0.14)", zerolinecolor="rgba(148, 163, 184, 0.22)", tickfont=dict(color="#CBD5E1")),
-            yaxis=dict(gridcolor="rgba(148, 163, 184, 0.14)", zerolinecolor="rgba(148, 163, 184, 0.22)", tickfont=dict(color="#CBD5E1")),
-            legend=dict(bgcolor="rgba(6, 18, 30, 0.65)", bordercolor="rgba(148, 163, 184, 0.18)", borderwidth=1, font=dict(color="#E2E8F0")),
-            colorway=["#38BDF8", "#2DD4BF", "#FBBF24", "#A78BFA", "#FB7185", "#34D399"],
+            title=dict(font=dict(color="#F8FAFC")),
+            legend=dict(
+                bgcolor="rgba(6, 18, 30, 0.80)",
+                bordercolor="rgba(148, 163, 184, 0.22)",
+                borderwidth=1,
+                font=dict(color="#E2E8F0"),
+            ),
         )
-        pio.templates.default = "plotly_dark"
     except Exception:
-        pio.templates.default = "plotly_dark"
-else:
-    pio.templates.default = "plotly_white"
+        pass
+    try:
+        fig.update_xaxes(
+            gridcolor="rgba(148, 163, 184, 0.14)",
+            zerolinecolor="rgba(148, 163, 184, 0.22)",
+            tickfont=dict(color="#CBD5E1"),
+            title_font=dict(color="#94A3B8"),
+        )
+    except Exception:
+        pass
+    try:
+        fig.update_yaxes(
+            gridcolor="rgba(148, 163, 184, 0.14)",
+            zerolinecolor="rgba(148, 163, 184, 0.22)",
+            tickfont=dict(color="#CBD5E1"),
+            title_font=dict(color="#94A3B8"),
+        )
+    except Exception:
+        pass
+    try:
+        fig.update_polars(
+            bgcolor=_plot_c,
+            radialaxis=dict(gridcolor="rgba(148, 163, 184, 0.20)", tickfont=dict(color="#CBD5E1")),
+            angularaxis=dict(gridcolor="rgba(148, 163, 184, 0.20)", tickfont=dict(color="#CBD5E1")),
+        )
+    except Exception:
+        pass
+    return st.plotly_chart(fig, *args, **kwargs)
 
 if es_110:
     _css_tema_global = """
     <style>
         :root {
-            --mimat-card-bg: rgba(0, 80, 115, 0.06);
-            --mimat-card-border: rgba(0, 80, 115, 0.22);
-            --mimat-formula-bg: rgba(255, 255, 255, 0.85);
-            --mimat-formula-border: #cce0eb;
-            --mimat-title: #005073;
-            --mimat-accent: #0284C7;
-            --mimat-text: #1E293B;
-            --mimat-muted: #475569;
-            --mimat-purple-title: #6A1B9A;
-            --mimat-badge-bg: rgba(0, 80, 115, 0.14);
-            --mimat-badge-color: #005073;
-            --mimat-badge-border: #005073;
-            --mimat-table-bg: #FFFFFF;
-            --mimat-table-head: #EBF4FA;
-            --mimat-table-sub: #F0F4F8;
-            --mimat-warn-bg: #FFF8F0;
-            --mimat-warn-border: #FFD0A8;
+            --mimat-card-bg: linear-gradient(145deg, #06213B, #092D4E);
+            --mimat-card-border: rgba(125, 211, 252, 0.26);
+            --mimat-formula-bg: rgba(4, 22, 40, 0.88);
+            --mimat-formula-border: rgba(125, 211, 252, 0.35);
+            --mimat-title: #7DD3FC;
+            --mimat-accent: #7CB342;
+            --mimat-text: #F0F9FF;
+            --mimat-muted: #BAE6FD;
+            --mimat-purple-title: #C4B5FD;
+            --mimat-badge-bg: rgba(124, 179, 66, 0.18);
+            --mimat-badge-color: #BEF264;
+            --mimat-badge-border: rgba(124, 179, 66, 0.50);
+            --mimat-table-bg: #07223B;
+            --mimat-table-head: #0B2F52;
+            --mimat-table-sub: #082745;
+            --mimat-warn-bg: rgba(124, 45, 18, 0.32);
+            --mimat-warn-border: rgba(251, 146, 60, 0.45);
+        }
+        html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+            background: linear-gradient(180deg, #041A30 0%, #062440 50%, #04182C 100%) !important;
+            color: #F0F9FF !important;
+        }
+        [data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #041A30 0%, #072645 100%) !important;
+            border-right: 1px solid rgba(125, 211, 252, 0.18) !important;
+        }
+        .amb-logo-frame {
+            background: linear-gradient(180deg, #FFFFFF 0%, #F0F9FF 100%) !important;
+            border: 1.5px solid rgba(125, 211, 252, 0.45) !important;
+        }
+        .amb-logo-frame div,
+        .amb-logo-frame span {
+            color: #005073 !important;
+        }
+        [data-testid="stMetric"] {
+            background: linear-gradient(145deg, #06213B 0%, #092D4E 100%) !important;
+            border: 1px solid rgba(125, 211, 252, 0.24) !important;
+            border-radius: 12px !important;
+            padding: 13px 15px !important;
+        }
+        [data-testid="stMetricDelta"] {
+            background: rgba(15, 42, 63, 0.92) !important;
+            border: 1px solid rgba(124, 179, 66, 0.40) !important;
+            border-radius: 999px !important;
+            padding: 2px 9px !important;
+            width: fit-content !important;
+        }
+        [data-testid="stMetricDelta"] div,
+        [data-testid="stMetricDelta"] span,
+        [data-testid="stMetricDelta"] svg {
+            color: #BEF264 !important;
+            fill: #BEF264 !important;
+            font-weight: 700 !important;
+        }
+        [data-testid="stPlotlyChart"] {
+            background: #07223B !important;
+            border: 1px solid rgba(125, 211, 252, 0.20) !important;
+            border-radius: 12px !important;
+            padding: 6px !important;
         }
     </style>
     """
@@ -759,6 +849,20 @@ else:
         [data-testid="stMetricValue"] div {
             color: #F8FAFC !important;
         }
+        [data-testid="stMetricDelta"] {
+            background: rgba(15, 42, 63, 0.92) !important;
+            border: 1px solid rgba(45, 212, 191, 0.30) !important;
+            border-radius: 999px !important;
+            padding: 2px 9px !important;
+            width: fit-content !important;
+        }
+        [data-testid="stMetricDelta"] div,
+        [data-testid="stMetricDelta"] span,
+        [data-testid="stMetricDelta"] svg {
+            color: #5EEAD4 !important;
+            fill: #5EEAD4 !important;
+            font-weight: 700 !important;
+        }
         /* Pestañas principales y secundarias */
         div[data-testid="stTabs"] [data-baseweb="tab-list"] {
             background: rgba(7, 20, 34, 0.90) !important;
@@ -796,8 +900,10 @@ else:
         [data-testid="stExpanderDetails"] {
             border-top: 1px solid rgba(148, 163, 184, 0.12) !important;
         }
-        /* Controles interactivos */
+        /* Controles interactivos (reforzado en sidebar y cuerpo principal) */
+        [data-testid="stSidebar"] [data-baseweb="select"] > div,
         [data-baseweb="select"] > div,
+        [data-baseweb="select"] div,
         [data-baseweb="input"] > div,
         [data-baseweb="textarea"] textarea,
         [data-baseweb="popover"],
@@ -805,6 +911,12 @@ else:
             background-color: #091B2C !important;
             border-color: rgba(148, 163, 184, 0.25) !important;
             color: #F1F5F9 !important;
+        }
+        [data-baseweb="select"] span,
+        [data-baseweb="select"] input,
+        [data-baseweb="select"] svg {
+            color: #F1F5F9 !important;
+            fill: #F1F5F9 !important;
         }
         [role="option"] {
             background-color: #091B2C !important;
@@ -4571,7 +4683,7 @@ def renderizar_modulo_pronostico_horario_estacion(nombre_estacion, df_actual_row
     )
     fig_comb.update_yaxes(title_text="Lluvia (mm/h)", secondary_y=False)
     fig_comb.update_yaxes(title_text="Temperatura (°C)", secondary_y=True)
-    st.plotly_chart(fig_comb, use_container_width=True)
+    mostrar_grafica_plotly(fig_comb, use_container_width=True)
 def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
     res = calcular_atribucion_cuenca_tona(df_cuenca, q_afluente_ls)
     df_atrib = res["df"]
@@ -4611,7 +4723,7 @@ def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
         )
         fig_donut.update_traces(textposition='inside', textinfo='percent+label')
         fig_donut.update_layout(height=300, template=PLOTLY_TEMPLATE_ACTIVO, margin=dict(t=40, b=10, l=10, r=10))
-        st.plotly_chart(fig_donut, use_container_width=True)
+        mostrar_grafica_plotly(fig_donut, use_container_width=True)
     with col_g2:
         df_atrib['etiqueta_lluvia'] = df_atrib.apply(
             lambda r: f"{r['precipitacion_mm']:.1f} mm (Sat)" if (bool(r.get('es_estimado_ia')) and float(r['precipitacion_mm']) > 0) else f"{r['precipitacion_mm']:.1f} mm",
@@ -4628,7 +4740,7 @@ def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
         )
         fig_bar.update_traces(texttemplate='%{text}', textposition='outside', cliponaxis=False)
         fig_bar.update_layout(height=300, template=PLOTLY_TEMPLATE_ACTIVO, xaxis_title="Estación Meteorológica", yaxis_title="Lluvia Acumulada (mm)", showlegend=False, margin=dict(t=40, b=10, l=10, r=10))
-        st.plotly_chart(fig_bar, use_container_width=True)
+        mostrar_grafica_plotly(fig_bar, use_container_width=True)
     st.markdown("#### 📋 Matriz Hidrológica de Cuenca Tona & Tiempos de Tránsito (Lag Time):")
     df_tabla = df_atrib[['id_estacion', 'nombre', 'zona', 'microcuencas', 'subsistema', 'precipitacion_mm', 'es_estimado_ia', 'lag_horas', 'porcentaje_atribucion', 'caudal_estimado_ls']].copy()
     df_tabla['Lluvia (mm)'] = df_tabla.apply(
@@ -4877,7 +4989,7 @@ st.sidebar.markdown(
     <div style="background: linear-gradient(145deg, #091929 0%, #0E2236 100%); padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(45, 212, 191, 0.35); border-left: 4px solid #2DD4BF; margin-top: 8px; margin-bottom: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.22); font-variant-numeric: tabular-nums;">
         <div style="font-size: 11.5px; font-weight: 700; color: #7DD3FC; display: flex; align-items: center; gap: 6px;">{lucide_svg("droplets", size=15, color="#2DD4BF")} Caudal Válvula CRC Bosconia (En Vivo):</div>
         <div style="font-size: 22px; font-weight: 900; color: #F8FAFC; margin: 3px 0 2px 0; line-height: 1.15;">{q_salida_crc_actual:.1f} <span style="font-size: 13px; font-weight: 700; color: #2DD4BF;">L/s</span></div>
-        <div style="font-size: 10.5px; color: #94A3B8; display: flex; align-items: center; gap: 4px;">{lucide_svg("radio", size=11, color="#94A3B8")} Telemetría SCADA <code style="color: #E2E8F0; background: rgba(148,163,184,0.14); padding: 0 4px; border-radius: 4px;">ET_FIT401</code> (Solo lectura)</div>
+        <div style="font-size: 10.5px; color: #94A3B8; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; line-height: 1.35;">{lucide_svg("radio", size=11, color="#94A3B8")} Telemetría SCADA <code style="color: #E2E8F0; background: rgba(148,163,184,0.14); padding: 0 4px; border-radius: 4px;">ET_FIT401</code> (Solo lectura)</div>
     </div>
     """,
     unsafe_allow_html=True
@@ -5836,7 +5948,7 @@ def mostrar_seccion_edv():
         fechas = sorted(df_edv['fecha'].unique(), reverse=True)
         f_sel = st.selectbox("Fecha del perfil:", fechas, format_func=lambda x: x.strftime('%d/%m/%Y'))
         fig = create_edv_profile(df_edv, f_sel, f"EDV {ext_sel.capitalize()}")
-        if fig: st.plotly_chart(fig, use_container_width=True)
+        if fig: mostrar_grafica_plotly(fig, use_container_width=True)
 # ============================================================
 # 7.5 PANEL CONSOLIDADO DE ALERTA TEMPRANA & VIGILANCIA DE CUENCAS (SCADA / PMU)
 # ============================================================
@@ -8228,7 +8340,7 @@ def render_eventos_significativos_estadisticas():
                     yaxis2=dict(title='Volumen Entrada (m³)', overlaying='y', side='right', showgrid=False),
                     template='plotly_dark', height=310, legend=dict(orientation="h", y=1.12)
                 )
-                st.plotly_chart(f_in, use_container_width=True)
+                mostrar_grafica_plotly(f_in, use_container_width=True)
             with cg2:
                 f_out = go.Figure()
                 f_out.add_trace(go.Bar(x=df_plot_g[col_x], y=df_plot_g['vol_crc_m3'], name='📦 Vol. Entregado CRC Bosconia (m³)', marker_color='#0288D1', yaxis='y2', opacity=0.55))
@@ -8240,7 +8352,7 @@ def render_eventos_significativos_estadisticas():
                     yaxis2=dict(title='Vol. Entregado CRC (m³)', overlaying='y', side='right', showgrid=False),
                     template='plotly_dark', height=310, legend=dict(orientation="h", y=1.12)
                 )
-                st.plotly_chart(f_out, use_container_width=True)
+                mostrar_grafica_plotly(f_out, use_container_width=True)
             f_bal = go.Figure()
             f_bal.add_trace(go.Scatter(x=df_plot_g[col_x], y=df_plot_g['q_in_ls'], name='📥 Entrada Cuenca (L/s)', mode='lines+markers', line=dict(color='#00CC96', width=2.6)))
             f_bal.add_trace(go.Scatter(x=df_plot_g[col_x], y=df_plot_g['q_out_tot_ls'], name='📤 Salida Total (CRC + MG + Filtraciones) (L/s)', mode='lines+markers', line=dict(color='#FF9800', width=2.4)))
@@ -8251,7 +8363,7 @@ def render_eventos_significativos_estadisticas():
                 title=f'⚖️ 3. Balance de Caudales del Embalse ({sufijo_escala}): Entradas vs. Salidas y Balance Neto (L/s)',
                 yaxis_title='Caudal (L/s)', template='plotly_dark', height=330, legend=dict(orientation="h", y=1.12)
             )
-            st.plotly_chart(f_bal, use_container_width=True)
+            mostrar_grafica_plotly(f_bal, use_container_width=True)
 
         def _agregar_fila_promedio_tabla_embalse(df_t, col_etiqueta):
             if df_t.empty:
@@ -8509,7 +8621,7 @@ def render_eventos_significativos_estadisticas():
                     cols_tabla = ['fecha', 'lluvia_diaria', 'lluvia_pico_horario', 'temp_min', 'temp_max', 'temp_prom', 'hum_prom', 'total_lecturas', 'origen_dia']
 
             fig_d.update_layout(template="plotly_dark", height=380, hovermode="x unified")
-            st.plotly_chart(fig_d, use_container_width=True)
+            mostrar_grafica_plotly(fig_d, use_container_width=True)
 
             df_table_d = df_view[cols_tabla].rename(columns=rename_cols)
             if es_embalse:
@@ -8742,7 +8854,7 @@ def render_eventos_significativos_estadisticas():
                 cols_sem = ['Semana', 'fecha_inicio', 'fecha_fin', 'lluvia_semanal', 'pico_max_semanal', 'dias_con_lluvia', 'temp_min_sem', 'temp_max_sem', 'temp_prom_sem', 'viento_prom_sem_ms', 'viento_prom_sem_kmh', 'dias_evaluados', 'fuente_dato']
 
             fig_s.update_layout(template="plotly_dark", height=380)
-            st.plotly_chart(fig_s, use_container_width=True)
+            mostrar_grafica_plotly(fig_s, use_container_width=True)
 
             df_show_sem = df_sem[cols_sem].rename(columns=rename_sem)
             if es_embalse:
@@ -8958,7 +9070,7 @@ def render_eventos_significativos_estadisticas():
                 cols_mes = ['Mes Nombre', 'lluvia_mensual', 'pico_horario_mes', 'dias_con_lluvia', 'temp_min_mes', 'temp_max_mes', 'temp_prom_mes', 'viento_prom_mes_ms', 'viento_prom_mes_kmh', 'dias_registrados', 'fuente_dato']
 
             fig_m.update_layout(template="plotly_dark", height=380)
-            st.plotly_chart(fig_m, use_container_width=True)
+            mostrar_grafica_plotly(fig_m, use_container_width=True)
 
             df_show_mes = df_mes[cols_mes].rename(columns=rename_mes)
             if es_embalse:
@@ -9486,7 +9598,7 @@ with tab_situacion:
                         height=300,
                         hovermode="x unified"
                     )
-                    st.plotly_chart(fig_crc, use_container_width=True)
+                    mostrar_grafica_plotly(fig_crc, use_container_width=True)
                     st.caption("ℹ️ **Análisis de Operación:** Caudales sostenidos en el rango de ~20-25 L/s indican válvula cerrada en régimen de salida pasiva/presurizada. Ascensos por encima de 30 L/s corresponden a maniobras activas de apertura hacia PTAP Bosconia.")
                 else:
                     st.info(f"No se registran suficientes lecturas telemétricas de CRC_Bosconia_Caudal en las últimas {horas} horas (telemetría recién conectada).")
@@ -10282,7 +10394,7 @@ with tab_embalse_2026:
         fig_curva.add_hline(y=NIVEL_MINIMO_TECNICO, line_dash="dash", line_color="orange", annotation_text="Mínimo Técnico: 841 msnm")
         fig_curva.add_hline(y=NIVEL_REBOSE_EMBALSE, line_dash="dash", line_color="red", annotation_text="Rebose Morning Glory: 885.75 msnm")
         fig_curva.update_layout(title="Curva Cota vs. Volumen 2026 (Simulador Acoplado a Recarga IA)", xaxis_title="Volumen (hm³)", yaxis_title="Cota (msnm)", height=430, template=PLOTLY_TEMPLATE_ACTIVO)
-        st.plotly_chart(fig_curva, use_container_width=True)
+        mostrar_grafica_plotly(fig_curva, use_container_width=True)
 # ------------------------------------------------------------
 # TAB 3: RADAR SATELITAL & PRONÓSTICOS (72H • 7D • 15D • 30D)
 # ------------------------------------------------------------
@@ -10370,7 +10482,7 @@ with tab_radar_72h:
                 color_continuous_scale='Blues'
             )
             fig_fc_p.update_layout(height=280, template=PLOTLY_TEMPLATE_ACTIVO, margin=dict(t=40, b=10, l=10, r=10))
-            st.plotly_chart(fig_fc_p, use_container_width=True)
+            mostrar_grafica_plotly(fig_fc_p, use_container_width=True)
             # Gráfica 2: Temperatura y Viento Previsto (Doble Eje Y compatible)
             fig_fc_t = make_subplots(specs=[[{"secondary_y": True}]])
             fig_fc_t.add_trace(go.Scatter(x=df_fc['time'], y=df_fc['temperature_2m'], mode='lines', name='Temperatura (°C)', line=dict(color='#FF4B4B', width=2.5)), secondary_y=False)
@@ -10385,7 +10497,7 @@ with tab_radar_72h:
             )
             fig_fc_t.update_yaxes(title_text="Temperatura (°C)", secondary_y=False)
             fig_fc_t.update_yaxes(title_text="Viento (km/h)", secondary_y=True)
-            st.plotly_chart(fig_fc_t, use_container_width=True)
+            mostrar_grafica_plotly(fig_fc_t, use_container_width=True)
         else:
             st.warning("⚠️ No se pudo conectar con el servicio de pronóstico meteorológico.")
     with col_rad2:
@@ -10603,7 +10715,7 @@ with tab_radar_72h:
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
             margin=dict(t=40, b=10, l=10, r=10)
         )
-        st.plotly_chart(fig_comp, use_container_width=True)
+        mostrar_grafica_plotly(fig_comp, use_container_width=True)
         # 4. Diagnóstico Técnico de Interventoría (Específico para OTT Pluvio² Gravimétrico por Celda de Carga)
         ll_sat_eval = float(res_interv.get('lluvia_tot_sat', 0.0))
         ll_obs_eval = float(res_interv.get('lluvia_tot_obs', 0.0))
@@ -10974,7 +11086,7 @@ with tab_radar_72h:
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 margin=dict(t=45, b=20, l=15, r=15)
             )
-            st.plotly_chart(fig_bar_multi, use_container_width=True)
+            mostrar_grafica_plotly(fig_bar_multi, use_container_width=True)
 
         with col_g_om2:
             df_serie_sel = series_multi_map.get(seleccion, pd.DataFrame())
@@ -10999,7 +11111,7 @@ with tab_radar_72h:
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                     margin=dict(t=45, b=20, l=15, r=15)
                 )
-                st.plotly_chart(fig_d30, use_container_width=True)
+                mostrar_grafica_plotly(fig_d30, use_container_width=True)
 
         # ------------------------------------------------------------
         # SUBSECCIÓN INTERACTIVA: TABLAS PERSONALIZADAS DE PREDICCIÓN DEL PUNTO SELECCIONADO
@@ -11239,7 +11351,7 @@ with tab_radar_72h:
                 height=330,
                 margin=dict(t=45, b=30, l=15, r=15)
             )
-            st.plotly_chart(fig_mant, use_container_width=True)
+            mostrar_grafica_plotly(fig_mant, use_container_width=True)
 
             # Botones de Descarga Institucional en Excel (.xlsx Multi-Hoja con openpyxl) y CSV (igual que en Históricos)
             excel_pred_bytes = generar_excel_predicciones_mantenimiento_open_meteo(
@@ -11313,7 +11425,7 @@ with tab_series:
                 y_max_span = min(891.55, round(base_max + pad_v, 3))
                 fig_emb.update_yaxes(range=[y_min_span, y_max_span], tickformat=".3f")
             fig_emb.update_layout(height=320, template=PLOTLY_TEMPLATE_ACTIVO)
-            st.plotly_chart(fig_emb, use_container_width=True)
+            mostrar_grafica_plotly(fig_emb, use_container_width=True)
             # 3 Gráficas Hidrodinámicas Oficiales: 1) Entradas, 2) Salidas y 3) Balance de Caudales
             col_emb1, col_emb2 = st.columns(2)
             with col_emb1:
@@ -11346,7 +11458,7 @@ with tab_series:
                     template=PLOTLY_TEMPLATE_ACTIVO,
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
                 )
-                st.plotly_chart(fig_entradas, use_container_width=True)
+                mostrar_grafica_plotly(fig_entradas, use_container_width=True)
             with col_emb2:
                 fig_salidas = go.Figure()
                 fig_salidas.add_trace(go.Scatter(
@@ -11383,7 +11495,7 @@ with tab_series:
                     template=PLOTLY_TEMPLATE_ACTIVO,
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
                 )
-                st.plotly_chart(fig_salidas, use_container_width=True)
+                mostrar_grafica_plotly(fig_salidas, use_container_width=True)
             # Gráfica 3: Balance de Caudales (Entradas vs. Salidas Totales y Balance Neto dV/dt)
             fig_q = go.Figure()
             if 'caudal_afluentes_ls' in df_enr_hist.columns:
@@ -11434,7 +11546,7 @@ with tab_series:
                 template=PLOTLY_TEMPLATE_ACTIVO,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
             )
-            st.plotly_chart(fig_q, use_container_width=True)
+            mostrar_grafica_plotly(fig_q, use_container_width=True)
             # Bloque de Balance Volumétrico y Promedios en Vivo
             if not df_enr_hist.empty:
                 st.markdown("### 💧 Balance Hidrodinámico y Promedios del Período (Entradas, Salidas y Balance)")
@@ -11498,7 +11610,7 @@ with tab_series:
                     template=PLOTLY_TEMPLATE_ACTIVO,
                     margin=dict(t=40, b=10, l=10, r=10)
                 )
-                st.plotly_chart(fig_h_sur, use_container_width=True)
+                mostrar_grafica_plotly(fig_h_sur, use_container_width=True)
                 # Gráfica 2: Hidrograma de Caudal en Majadas (L/s) y Aporte Rebose Aprox. Morning Glory
                 fig_q_sur = go.Figure()
                 fig_q_sur.add_trace(go.Scatter(
@@ -11527,7 +11639,7 @@ with tab_series:
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                     margin=dict(t=45, b=10, l=10, r=10)
                 )
-                st.plotly_chart(fig_q_sur, use_container_width=True)
+                mostrar_grafica_plotly(fig_q_sur, use_container_width=True)
         else:
             df_plot = df_hist.sort_values('timestamp').copy()
             for col_n in ['temperatura', 'precipitacion', 'humedad', 'presion', 'velocidad_viento', 'direccion_viento']:
@@ -11598,15 +11710,15 @@ with tab_series:
             with col_g1:
                 fig_t = px.line(df_graficar.sort_values('timestamp'), x='timestamp', y='temperatura', title=f'Temperatura (°C){sufijo_titulo}')
                 fig_t.update_layout(height=280, template=PLOTLY_TEMPLATE_ACTIVO)
-                st.plotly_chart(fig_t, use_container_width=True)
+                mostrar_grafica_plotly(fig_t, use_container_width=True)
             with col_g2:
                 fig_p = px.bar(df_graficar.sort_values('timestamp'), x='timestamp', y='precipitacion', title=f'Precipitación (mm) — Total: {lluvia_acum_ventana:.2f} mm{sufijo_titulo}', color='precipitacion', color_continuous_scale='Blues')
                 fig_p.update_layout(height=280, template=PLOTLY_TEMPLATE_ACTIVO)
-                st.plotly_chart(fig_p, use_container_width=True)
+                mostrar_grafica_plotly(fig_p, use_container_width=True)
             if 'humedad' in df_graficar.columns:
                 fig_h = px.line(df_graficar.sort_values('timestamp'), x='timestamp', y='humedad', title=f'Humedad Relativa (%){sufijo_titulo}')
                 fig_h.update_layout(height=250, template=PLOTLY_TEMPLATE_ACTIVO)
-                st.plotly_chart(fig_h, use_container_width=True)
+                mostrar_grafica_plotly(fig_h, use_container_width=True)
             if 'presion' in df_graficar.columns:
                 df_p_val = df_graficar.dropna(subset=['presion']).copy()
                 df_p_val['presion'] = pd.to_numeric(df_p_val['presion'], errors='coerce')
@@ -11614,7 +11726,7 @@ with tab_series:
                 if not df_p_val.empty:
                     fig_pres = px.line(df_p_val.sort_values('timestamp'), x='timestamp', y='presion', title=f'Presión Atmosférica (hPa / mbar){sufijo_titulo}')
                     fig_pres.update_layout(height=250, template=PLOTLY_TEMPLATE_ACTIVO)
-                    st.plotly_chart(fig_pres, use_container_width=True)
+                    mostrar_grafica_plotly(fig_pres, use_container_width=True)
             if 'direccion_viento' in df_graficar.columns and 'velocidad_viento' in df_graficar.columns:
                 st.markdown(f"### 🧭 Rosa de los Vientos{sufijo_titulo}")
                 df_v = df_graficar.copy()
@@ -11625,7 +11737,7 @@ with tab_series:
                 if not df_v.empty:
                     fig_rosa = px.bar_polar(df_v, r="velocidad_viento", theta="direccion_viento", color="velocidad_viento", color_continuous_scale='Viridis', labels={'velocidad_viento': 'Vel. (m/s)', 'direccion_viento': 'Dirección (°)'}, title=f"Rosa de Vientos (m/s) — {seleccion}{sufijo_titulo}")
                     fig_rosa.update_layout(height=400, template=PLOTLY_TEMPLATE_ACTIVO)
-                    st.plotly_chart(fig_rosa, use_container_width=True)
+                    mostrar_grafica_plotly(fig_rosa, use_container_width=True)
                     v_prom_ms = float(df_v['velocidad_viento'].mean())
                     v_max_ms = float(df_v['velocidad_viento'].max())
                     cv1, cv2, cv3 = st.columns(3)
