@@ -4862,7 +4862,10 @@ st.session_state["ui_nodo_top"] = st.session_state.estacion_seleccionada
 st.session_state["ui_nodo_side"] = st.session_state.estacion_seleccionada
 
 def _cb_cambio_grupo_top():
+    g_anterior = st.session_state.get("grupo_seleccionado")
     g_nuevo = st.session_state["ui_grupo_top"]
+    if g_anterior == GRUPO_ARCHIVO_HISTORICO_AMB and g_nuevo != GRUPO_ARCHIVO_HISTORICO_AMB:
+        st.session_state["tabs_mount_nonce"] = int(st.session_state.get("tabs_mount_nonce", 0)) + 1
     st.session_state.grupo_seleccionado = g_nuevo
     st.session_state["ui_grupo_side"] = g_nuevo
     nodos_g = GRUPOS_NODOS_MIMAT[g_nuevo]
@@ -4881,7 +4884,10 @@ def _cb_cambio_nodo_top():
     st.session_state["ui_grupo_side"] = g_corr
 
 def _cb_cambio_grupo_side():
+    g_anterior = st.session_state.get("grupo_seleccionado")
     g_nuevo = st.session_state["ui_grupo_side"]
+    if g_anterior == GRUPO_ARCHIVO_HISTORICO_AMB and g_nuevo != GRUPO_ARCHIVO_HISTORICO_AMB:
+        st.session_state["tabs_mount_nonce"] = int(st.session_state.get("tabs_mount_nonce", 0)) + 1
     st.session_state.grupo_seleccionado = g_nuevo
     st.session_state["ui_grupo_top"] = g_nuevo
     nodos_g = GRUPOS_NODOS_MIMAT[g_nuevo]
@@ -10565,18 +10571,27 @@ def render_panel_archivo_otras_estaciones_y_comparador(clave_base: str, incluir_
 # 8. PESTAÑAS PRINCIPALES DEL SISTEMA (8 PESTAÑAS)
 # ============================================================
 if es_grupo_archivo_historico:
-    st.markdown(
-        '<div style="background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.35); '
-        'border-left: 5px solid #38BDF8; padding: 10px 16px; border-radius: 10px; margin-bottom: 12px; '
-        'font-size: 13px; color: #E2E8F0;">'
-        '📚 <strong>Modo Archivo Hidrométrico Activo:</strong> únicamente está habilitada la pestaña '
-        '<strong>📈 Series de Tiempo &amp; Descargas</strong>. Las demás pestañas de monitoreo en vivo '
-        '(<em>Situación Actual, Embalse, Radar, IA, Alerta Temprana, Eventos y Fundamento</em>) están '
-        'inhabilitadas en esta categoría. Cambie la <strong>Categoría</strong> arriba para volver al monitoreo 24/7.'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-    (tab_series_solo,) = st.tabs(["📈 Series de Tiempo & Descargas"])
+    col_av_c5, col_btn_c5 = st.columns([3.2, 1.2])
+    with col_av_c5:
+        st.markdown(
+            '<div style="background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.35); '
+            'border-left: 5px solid #38BDF8; padding: 10px 16px; border-radius: 10px; margin-bottom: 10px; '
+            'font-size: 13px; color: #E2E8F0;">'
+            '📚 <strong>Modo Archivo Hidrométrico Activo:</strong> únicamente está habilitada la pestaña '
+            '<strong>📈 Series de Tiempo &amp; Descargas</strong>. Las demás pestañas de monitoreo en vivo '
+            '(<em>Situación Actual, Embalse, Radar, IA, Alerta Temprana, Eventos y Fundamento</em>) están '
+            'inhabilitadas en esta categoría. Cambie la <strong>Categoría</strong> arriba o use el botón para volver al monitoreo 24/7.'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+    with col_btn_c5:
+        if st.button("⬅️ Volver a Situación Actual", use_container_width=True, key="btn_volver_situacion_actual_cat5"):
+            st.session_state.grupo_seleccionado = "🌊 Estaciones Hidrológicas (Limnimétricas)"
+            st.session_state.estacion_seleccionada = "Embalse"
+            st.session_state["tabs_mount_nonce"] = int(st.session_state.get("tabs_mount_nonce", 0)) + 1
+            st.rerun()
+    _cat5_host = st.container()
+    (tab_series_solo,) = _cat5_host.tabs(["📚 Archivo Hidrométrico — Series de Tiempo & Descargas"])
     with tab_series_solo:
         st.subheader("📈 Series de Tiempo & Descargas — Archivo Hidrométrico amb")
         render_panel_archivo_otras_estaciones_y_comparador(clave_base="cat5_hist", incluir_tab_captaciones=True)
@@ -10587,7 +10602,11 @@ if es_grupo_archivo_historico:
     st.stop()
 
 
-tab_situacion, tab_embalse_2026, tab_radar_72h, tab_series, tab_ia, tab_resumen_alertas, tab_eventos, tab_matematica = st.tabs([
+_tabs_nonce = int(st.session_state.get("tabs_mount_nonce", 0))
+_tabs_host = st.container()
+if _tabs_nonce % 2 == 1:
+    _tabs_host.empty()
+tab_situacion, tab_embalse_2026, tab_radar_72h, tab_series, tab_ia, tab_resumen_alertas, tab_eventos, tab_matematica = _tabs_host.tabs([
     "📊 Situación Actual",
     "🌊 Gestión Embalse & Sequía",
     "🛰️ Radar Satelital & Pronósticos",
