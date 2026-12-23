@@ -4805,11 +4805,15 @@ def mostrar_modulo_atribucion_cuenca(df_cuenca, q_afluente_ls, horas):
 # ============================================================
 # 5. SELECTOR AGRUPADO POR CATEGORÍA (ESTACIONES HIDROLÓGICAS • METEOROLÓGICAS • CAPTACIONES RQ-30 • PTAPs)
 # ============================================================
+GRUPO_ARCHIVO_HISTORICO_AMB = "📚 Otras Estaciones (17 Puntos Históricos y Comparador Multi-Estación)"
+NODO_ARCHIVO_HISTORICO_AMB = "Archivo_Historico_AMB"
+
 GRUPOS_NODOS_MIMAT = {
     "🌊 Estaciones Hidrológicas (Limnimétricas)": ["Embalse", "Surata"],
     "🌦️ Estaciones Meteorológicas": ["La_Mariana", "Yerbabuena", "Vegas_del_Quemado", "El_Pajal", "Monsalve"],
     "🚰 Captaciones (RQ-30)": ["Arnania", "Golondrinas", "Carrizal", "Florida_Rio_Frio", "Captacion_Bosconia"],
-    "🏭 Plantas de Tratamiento (PTAPs)": ["PTAP_La_Flora", "PTAP_Morrorico", "PTAP_Bosconia", "PTAP_RAD_Angelinos", "PTAP_Floridablanca"]
+    "🏭 Plantas de Tratamiento (PTAPs)": ["PTAP_La_Flora", "PTAP_Morrorico", "PTAP_Bosconia", "PTAP_RAD_Angelinos", "PTAP_Floridablanca"],
+    GRUPO_ARCHIVO_HISTORICO_AMB: [NODO_ARCHIVO_HISTORICO_AMB],
 }
 ETIQUETAS_CORTAS_NODOS = {
     "Embalse": "🌊 Embalse Tona (Radar OTT + CRC)",
@@ -4828,7 +4832,8 @@ ETIQUETAS_CORTAS_NODOS = {
     "PTAP_Morrorico": "🏭 PTAP Morrorico & Parque del Agua (1,054.7 m)",
     "PTAP_Bosconia": "🏭 PTAP Bosconia (691.0 m)",
     "PTAP_RAD_Angelinos": "🏭 PTAP RAD Angelinos (841.6 m)",
-    "PTAP_Floridablanca": "🏭 PTAP Floridablanca (1,042.9 m)"
+    "PTAP_Floridablanca": "🏭 PTAP Floridablanca (1,042.9 m)",
+    NODO_ARCHIVO_HISTORICO_AMB: "📚 Archivo Hidrométrico amb (17 Estaciones + Comparador)"
 }
 estaciones = [n for lista_g in GRUPOS_NODOS_MIMAT.values() for n in lista_g]
 
@@ -4894,11 +4899,18 @@ def _cb_cambio_nodo_side():
     st.session_state["ui_grupo_top"] = g_corr
     st.session_state["ui_grupo_side"] = g_corr
 
+es_grupo_archivo_historico = (st.session_state.grupo_seleccionado == GRUPO_ARCHIVO_HISTORICO_AMB)
 es_grupo_estacion_fisica = st.session_state.grupo_seleccionado in [
     "🌊 Estaciones Hidrológicas (Limnimétricas)",
     "🌦️ Estaciones Meteorológicas"
 ]
-if es_grupo_estacion_fisica:
+if es_grupo_archivo_historico:
+    badge_naturaleza_grupo = (
+        '<span style="background: rgba(56,189,248,0.18); color: #38BDF8; border: 1px solid #38BDF8; '
+        'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">'
+        f'{lucide_svg("database", size=13, color="#38BDF8")} ARCHIVO HISTÓRICO BIGQUERY (SOLO SERIES DE TIEMPO &amp; DESCARGAS)</span>'
+    )
+elif es_grupo_estacion_fisica:
     badge_naturaleza_grupo = (
         '<span style="background: rgba(16,185,129,0.18); color: #10B981; border: 1px solid #10B981; '
         'padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">'
@@ -4934,7 +4946,8 @@ with col_info_grupo_top:
         "🌊 Estaciones Hidrológicas (Limnimétricas)": "Mostrando únicamente las <strong>2 estaciones limnimétricas</strong> con medición real de nivel y caudal (<code>Embalse Tona</code> por defecto y <code>Río Suratá — Majadas</code>).",
         "🌦️ Estaciones Meteorológicas": "Mostrando únicamente las <strong>5 estaciones meteorológicas</strong> de alta montaña conectadas a telemetría SCADA en <code>BigQuery</code>.",
         "🚰 Captaciones (RQ-30)": "Mostrando únicamente las <strong>5 locaciones de bocatoma / captación</strong> con pronóstico geodésico dedicado y enlace a su estación centinela.",
-        "🏭 Plantas de Tratamiento (PTAPs)": "Mostrando únicamente las <strong>5 locaciones de Plantas de Tratamiento (PTAPs)</strong> del sistema metropolitano."
+        "🏭 Plantas de Tratamiento (PTAPs)": "Mostrando únicamente las <strong>5 locaciones de Plantas de Tratamiento (PTAPs)</strong> del sistema metropolitano.",
+        GRUPO_ARCHIVO_HISTORICO_AMB: "Modo dedicado al <strong>Archivo Hidrométrico Oficial (1984–2026)</strong>: consulte <strong>17 estaciones adicionales</strong> y compare hasta <strong>22 puntos</strong> en <code>Series de Tiempo &amp; Descargas</code>. Las demás pestañas en vivo quedan inhabilitadas en esta vista."
     }.get(st.session_state.grupo_seleccionado, "")
     st.markdown(
         f'<div style="background: var(--mimat-card-bg); border: 1px dashed var(--mimat-card-border); border-radius: 8px; padding: 10px 12px; margin-top: 4px; font-size: 12.5px; color: var(--mimat-text);">'
@@ -4942,15 +4955,16 @@ with col_info_grupo_top:
         unsafe_allow_html=True
     )
 
-st.radio(
-    "Punto Seleccionado:",
-    nodos_del_grupo,
-    key="ui_nodo_top",
-    on_change=_cb_cambio_nodo_top,
-    format_func=lambda k: ETIQUETAS_CORTAS_NODOS.get(k, k),
-    horizontal=True,
-    label_visibility="collapsed"
-)
+if not es_grupo_archivo_historico:
+    st.radio(
+        "Punto Seleccionado:",
+        nodos_del_grupo,
+        key="ui_nodo_top",
+        on_change=_cb_cambio_nodo_top,
+        format_func=lambda k: ETIQUETAS_CORTAS_NODOS.get(k, k),
+        horizontal=True,
+        label_visibility="collapsed"
+    )
 
 # Sincronizar barra lateral con la misma estructura en cascada por Categoría -> Punto
 st.sidebar.markdown("---")
@@ -4962,13 +4976,16 @@ st.sidebar.selectbox(
     key="ui_grupo_side",
     on_change=_cb_cambio_grupo_side
 )
-st.sidebar.selectbox(
-    f"2. Opciones del grupo ({len(nodos_del_grupo)}):",
-    nodos_del_grupo,
-    key="ui_nodo_side",
-    on_change=_cb_cambio_nodo_side,
-    format_func=lambda k: ETIQUETAS_CORTAS_NODOS.get(k, k)
-)
+if not es_grupo_archivo_historico:
+    st.sidebar.selectbox(
+        f"2. Opciones del grupo ({len(nodos_del_grupo)}):",
+        nodos_del_grupo,
+        key="ui_nodo_side",
+        on_change=_cb_cambio_nodo_side,
+        format_func=lambda k: ETIQUETAS_CORTAS_NODOS.get(k, k)
+    )
+else:
+    st.sidebar.caption("📚 Seleccione estación o compare múltiples puntos en el panel central.")
 
 seleccion = st.session_state.estacion_seleccionada
 horas = st.sidebar.slider("⏱️ Horas históricas:", 1, 168, 24, step=1, help="Rango de horas para consultar y graficar telemetría histórica")
@@ -4997,30 +5014,34 @@ st.sidebar.markdown(
 st.sidebar.caption(badge_crc)
 fecha_fin = datetime.now(colombia_tz)
 fecha_inicio = fecha_fin - timedelta(hours=horas)
-with st.spinner("🔄 Consultando telemetría en tiempo real..."):
-    df_actual = get_last_reading(seleccion)
-    df_hist = get_historical_data_range(seleccion, fecha_inicio, fecha_fin)
-    if df_actual.empty and (seleccion in METADATA_CAPTACIONES_RQ30_AMB or seleccion in METADATA_PLANTAS_PTAP_AMB):
-        df_actual = pd.DataFrame([{
-            "timestamp": datetime.now(colombia_tz),
-            "precipitacion": 0.0,
-            "temperatura": np.nan,
-            "humedad": np.nan,
-            "velocidad_viento": np.nan,
-            "direccion_viento": np.nan,
-            "voltaje_bateria": np.nan
-        }])
-    if df_hist.empty and (seleccion in METADATA_CAPTACIONES_RQ30_AMB or seleccion in METADATA_PLANTAS_PTAP_AMB):
-        df_hist = pd.DataFrame([{
-            "timestamp": fecha_inicio,
-            "precipitacion": 0.0,
-            "temperatura": 0.0,
-            "humedad": 0.0,
-            "presion": 0.0,
-            "velocidad_viento": 0.0,
-            "direccion_viento": 0.0,
-            "voltaje_bateria": 0.0
-        }])
+if es_grupo_archivo_historico:
+    df_actual = pd.DataFrame()
+    df_hist = pd.DataFrame()
+else:
+    with st.spinner("🔄 Consultando telemetría en tiempo real..."):
+        df_actual = get_last_reading(seleccion)
+        df_hist = get_historical_data_range(seleccion, fecha_inicio, fecha_fin)
+        if df_actual.empty and (seleccion in METADATA_CAPTACIONES_RQ30_AMB or seleccion in METADATA_PLANTAS_PTAP_AMB):
+            df_actual = pd.DataFrame([{
+                "timestamp": datetime.now(colombia_tz),
+                "precipitacion": 0.0,
+                "temperatura": np.nan,
+                "humedad": np.nan,
+                "velocidad_viento": np.nan,
+                "direccion_viento": np.nan,
+                "voltaje_bateria": np.nan
+            }])
+        if df_hist.empty and (seleccion in METADATA_CAPTACIONES_RQ30_AMB or seleccion in METADATA_PLANTAS_PTAP_AMB):
+            df_hist = pd.DataFrame([{
+                "timestamp": fecha_inicio,
+                "precipitacion": 0.0,
+                "temperatura": 0.0,
+                "humedad": 0.0,
+                "presion": 0.0,
+                "velocidad_viento": 0.0,
+                "direccion_viento": 0.0,
+                "voltaje_bateria": 0.0
+            }])
 # ============================================================
 # 6. EXPORTACIÓN Y EXCEL OPENPYXL (CON BALANCE BOSCONIA 24H & RÍO SURATÁ)
 # ============================================================
@@ -9440,9 +9461,1001 @@ def render_vista_combinada_ejecutiva_mimat(q_crc_actual_ls: float, expanded_red:
         </div>
         """, unsafe_allow_html=True)
 
+# ------------------------------------------------------------
+# MÓDULO HISTÓRICO HIDROMÉTRICO ZERO-SQL (MIRAS, CAUDALES Y AFOROS amb)
+# ------------------------------------------------------------
+MAPA_NODO_MIMAT_A_HIST_AMB = {
+    "Arnania": "ARNANIA",
+    "Carrizal": "CARRIZAL",
+    "Golondrinas": "GOLONDRINAS",
+    "Florida_Rio_Frio": "FLORIDA",
+    "Captacion_Bosconia": "MAJADAS",
+    "Surata": "MAJADAS",
+}
+
+ESTACIONES_CONTROL_RECIENTE_AMB = [
+    "ANTALA", "EL_ROBLE", "EL_SALADITO", "GUAYABALES", "LA_BAJA",
+    "MONGORA", "PIEDRAS_BLANCAS", "TAHONA", "UNA_DE_GATO", "VETAS",
+]
+
+ESTACIONES_HISTORICAS_ARCHIVO_AMB = [
+    "PUENTE_TONA", "EL_POZO", "CONFLUENCIA", "COLA_DEL_EMBALSE",
+    "CERS", "PANAGA", "LOS_ARCOS",
+]
+
+ETIQUETAS_HIST_AMB = {
+    "ARNANIA": "Arnania (Captación RQ30)",
+    "CARRIZAL": "Carrizal (Captación RQ30)",
+    "GOLONDRINAS": "Golondrinas (Captación RQ30)",
+    "FLORIDA": "Florida — Río Frío (Captación RQ30)",
+    "MAJADAS": "Majadas — Río Suratá (Fluvial)",
+    "ANTALA": "Antala",
+    "CERS": "CERS",
+    "COLA_DEL_EMBALSE": "Cola del Embalse",
+    "CONFLUENCIA": "Confluencia",
+    "EL_POZO": "El Pozo",
+    "EL_ROBLE": "El Roble",
+    "EL_SALADITO": "El Saladito",
+    "GUAYABALES": "Guayabales",
+    "LA_BAJA": "La Baja",
+    "LOS_ARCOS": "Los Arcos",
+    "MONGORA": "Mongora",
+    "PANAGA": "Pánaga",
+    "PIEDRAS_BLANCAS": "Piedras Blancas",
+    "PUENTE_TONA": "Puente Tona",
+    "TAHONA": "Tahona",
+    "UNA_DE_GATO": "Uña de Gato",
+    "VETAS": "Vetas",
+}
+
+def _validar_ids_hist_amb(ids_estacion) -> list:
+    import re
+    if not ids_estacion:
+        return []
+    salida = []
+    for x in ids_estacion:
+        sx = str(x or "").strip().upper()
+        if re.fullmatch(r"[A-Z0-9_]+", sx) and sx not in salida:
+            salida.append(sx)
+    return salida
+
+def _validar_fecha_iso_hist_amb(fecha_str: str) -> str:
+    import re
+    sf = str(fecha_str or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", sf):
+        return sf
+    return ""
+
+@st.cache_data(ttl=600, show_spinner=False)
+def consultar_cobertura_hidrometrica_amb() -> tuple:
+    """Consulta ligera de cobertura y último día disponible por estación (22 estaciones) sin db-dtypes."""
+    try:
+        q = """
+        SELECT
+            id_estacion,
+            nodo_mimat_id,
+            estacion_nombre,
+            categoria_nodo,
+            mira_registros,
+            mira_min_fecha,
+            mira_max_fecha,
+            mira_alertas_calidad,
+            caudal_registros,
+            caudal_min_fecha,
+            caudal_max_fecha,
+            aforo_registros,
+            aforo_min_fecha,
+            aforo_max_fecha,
+            fecha_min_global,
+            fecha_max_global
+        FROM `gen-lang-client-0342049346.amb_hidrologia.v_resumen_cobertura_hidrometrica`
+        """
+        rows = [dict(r) for r in client.query(q).result()]
+        df = pd.DataFrame(rows)
+        if df.empty:
+            return pd.DataFrame(), "La vista v_resumen_cobertura_hidrometrica devolvió 0 filas."
+        for c_i in ["mira_registros", "mira_alertas_calidad", "caudal_registros", "aforo_registros"]:
+            if c_i in df.columns:
+                df[c_i] = pd.to_numeric(df[c_i], errors="coerce").fillna(0).astype(int)
+        for c_f in [
+            "mira_min_fecha", "mira_max_fecha",
+            "caudal_min_fecha", "caudal_max_fecha",
+            "aforo_min_fecha", "aforo_max_fecha",
+            "fecha_min_global", "fecha_max_global",
+        ]:
+            if c_f in df.columns:
+                df[c_f] = pd.to_datetime(df[c_f], errors="coerce").dt.date
+        return df, None
+    except Exception as ex:
+        return pd.DataFrame(), str(ex)
+
+@st.cache_data(ttl=900, show_spinner=False)
+def consultar_historico_caudales_miras_amb(
+    ids_estacion: tuple,
+    fecha_ini: str,
+    fecha_fin: str,
+    excluir_alertas: bool = False,
+) -> pd.DataFrame:
+    """Consulta oficial a v_historico_caudales_miras (NULL permanece NULL, nunca 0)."""
+    ids_ok = _validar_ids_hist_amb(ids_estacion)
+    f_ini_ok = _validar_fecha_iso_hist_amb(fecha_ini)
+    f_fin_ok = _validar_fecha_iso_hist_amb(fecha_fin)
+    if not ids_ok or not f_ini_ok or not f_fin_ok:
+        return pd.DataFrame()
+    in_sql = ", ".join(f"'{s}'" for s in ids_ok)
+    filtro_alerta = "AND alerta_calidad IS NULL" if excluir_alertas else ""
+    q = f"""
+    SELECT
+        fecha,
+        timestamp,
+        anio,
+        mes,
+        dia,
+        id_estacion,
+        nodo_mimat_id,
+        estacion_nombre,
+        categoria_nodo,
+        lectura_06_m,
+        lectura_18_m,
+        nivel_m,
+        nivel_cm,
+        caudal_ls,
+        caudal_m3s,
+        fuente_nivel,
+        fuente_caudal,
+        alerta_calidad,
+        observaciones
+    FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_caudales_miras`
+    WHERE id_estacion IN ({in_sql})
+      AND fecha BETWEEN DATE('{f_ini_ok}') AND DATE('{f_fin_ok}')
+      {filtro_alerta}
+    ORDER BY fecha ASC, id_estacion ASC
+    """
+    try:
+        rows = [dict(r) for r in client.query(q).result()]
+        df = pd.DataFrame(rows)
+        if df.empty:
+            return pd.DataFrame()
+        df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce").dt.date
+        for c_n in ["lectura_06_m", "lectura_18_m", "nivel_m", "nivel_cm", "caudal_ls", "caudal_m3s"]:
+            if c_n in df.columns:
+                df[c_n] = pd.to_numeric(df[c_n], errors="coerce")
+        return df
+    except Exception:
+        return pd.DataFrame()
+
+@st.cache_data(ttl=900, show_spinner=False)
+def consultar_fechas_cercanas_hidrometrica_amb(ids_estacion: tuple, fecha_objetivo: str) -> dict:
+    """Devuelve primer día, último día disponible y fechas vecinas cuando un día no tiene registros."""
+    res = {
+        "primer_dia_disponible": None,
+        "ultimo_dia_disponible": None,
+        "anterior_cercano": None,
+        "siguiente_cercano": None,
+    }
+    ids_ok = _validar_ids_hist_amb(ids_estacion)
+    f_ok = _validar_fecha_iso_hist_amb(fecha_objetivo)
+    if not ids_ok or not f_ok:
+        return res
+    in_sql = ", ".join(f"'{s}'" for s in ids_ok)
+    q = f"""
+    SELECT
+        MIN(fecha) AS primer_dia_disponible,
+        MAX(fecha) AS ultimo_dia_disponible,
+        MAX(IF(fecha < DATE('{f_ok}'), fecha, NULL)) AS anterior_cercano,
+        MIN(IF(fecha > DATE('{f_ok}'), fecha, NULL)) AS siguiente_cercano
+    FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_caudales_miras`
+    WHERE id_estacion IN ({in_sql})
+      AND (nivel_m IS NOT NULL OR caudal_ls IS NOT NULL)
+    """
+    try:
+        rows = list(client.query(q).result())
+        if rows:
+            r = dict(rows[0])
+            for k in res:
+                res[k] = r.get(k)
+    except Exception:
+        pass
+    return res
+
+@st.cache_data(ttl=900, show_spinner=False)
+def consultar_aforos_historicos_amb(ids_estacion: tuple, fecha_ini: str, fecha_fin: str) -> pd.DataFrame:
+    """Consulta oficial a v_historico_aforos_amb (ya filtrada con coincide_estacion = TRUE)."""
+    ids_ok = _validar_ids_hist_amb(ids_estacion)
+    f_ini_ok = _validar_fecha_iso_hist_amb(fecha_ini)
+    f_fin_ok = _validar_fecha_iso_hist_amb(fecha_fin)
+    if not ids_ok or not f_ini_ok or not f_fin_ok:
+        return pd.DataFrame()
+    in_sql = ", ".join(f"'{s}'" for s in ids_ok)
+    q = f"""
+    SELECT
+        fecha,
+        timestamp,
+        anio,
+        id_estacion,
+        nodo_mimat_id,
+        estacion_nombre,
+        lectura_mira_m,
+        lectura_mira_cm,
+        velocidad_m_s,
+        area_m2,
+        ancho_m,
+        caudal_m3s,
+        caudal_ls,
+        nivel_inicial_m,
+        nivel_final_m,
+        nivel_medio_m,
+        Ho_m,
+        hora_inicial,
+        hora_final,
+        fuente_archivo,
+        formato_origen
+    FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_aforos_amb`
+    WHERE id_estacion IN ({in_sql})
+      AND fecha BETWEEN DATE('{f_ini_ok}') AND DATE('{f_fin_ok}')
+    ORDER BY fecha ASC, id_estacion ASC
+    """
+    try:
+        rows = [dict(r) for r in client.query(q).result()]
+        df = pd.DataFrame(rows)
+        if df.empty:
+            return pd.DataFrame()
+        df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce").dt.date
+        for c_n in ["lectura_mira_m", "lectura_mira_cm", "velocidad_m_s", "area_m2", "ancho_m", "caudal_m3s", "caudal_ls", "nivel_inicial_m", "nivel_final_m", "nivel_medio_m", "Ho_m"]:
+            if c_n in df.columns:
+                df[c_n] = pd.to_numeric(df[c_n], errors="coerce")
+        return df
+    except Exception:
+        return pd.DataFrame()
+
+def _agregar_hidrometria_periodo(df_hist_m: pd.DataFrame, freq: str) -> pd.DataFrame:
+    """Agrega datos diarios a Mensual o Anual preservando NULL (sin rellenar con ceros)."""
+    if df_hist_m is None or df_hist_m.empty:
+        return pd.DataFrame()
+    d = df_hist_m.copy()
+    d["_f_dt"] = pd.to_datetime(d["fecha"], errors="coerce")
+    d = d.dropna(subset=["_f_dt"])
+    if d.empty:
+        return pd.DataFrame()
+    if freq == "Mensual":
+        d["Periodo"] = d["_f_dt"].dt.strftime("%Y-%m")
+    else:
+        d["Periodo"] = d["_f_dt"].dt.strftime("%Y")
+    agg_df = (
+        d.groupby(["id_estacion", "estacion_nombre", "Periodo"], dropna=False)
+        .agg(
+            Dias_Nivel_Validos=("nivel_m", "count"),
+            Nivel_Min_m=("nivel_m", "min"),
+            Nivel_Prom_m=("nivel_m", "mean"),
+            Nivel_Max_m=("nivel_m", "max"),
+            Dias_Caudal_Validos=("caudal_ls", "count"),
+            Caudal_Min_Ls=("caudal_ls", "min"),
+            Caudal_Prom_Ls=("caudal_ls", "mean"),
+            Caudal_Max_Ls=("caudal_ls", "max"),
+            Caudal_Prom_m3s=("caudal_m3s", "mean"),
+            Alertas_Calidad=("alerta_calidad", lambda s: int(s.notna().sum())),
+        )
+        .reset_index()
+        .sort_values(["Periodo", "id_estacion"])
+    )
+    for col_r, decs in [
+        ("Nivel_Min_m", 3), ("Nivel_Prom_m", 3), ("Nivel_Max_m", 3),
+        ("Caudal_Min_Ls", 2), ("Caudal_Prom_Ls", 2), ("Caudal_Max_Ls", 2),
+        ("Caudal_Prom_m3s", 4),
+    ]:
+        if col_r in agg_df.columns:
+            agg_df[col_r] = agg_df[col_r].round(decs)
+    return agg_df
+
+def generar_resumen_txt_hidrometrico_amb(
+    df_hist_m: pd.DataFrame,
+    df_aforos_m: pd.DataFrame,
+    titulo_est: str,
+    desc_periodo: str,
+) -> str:
+    """Genera resumen estadístico en texto plano oficial amb (sin ceros inventados)."""
+    ahora_txt = datetime.now(colombia_tz).strftime("%Y-%m-%d %H:%M COT")
+    lineas = [
+        f"RESUMEN HIDROMÉTRICO OFICIAL — MIMAT-C26 (amb) [{titulo_est}]",
+        "=" * 68,
+        f"Generado: {ahora_txt}",
+        f"Período consultado: {desc_periodo}",
+        "Fuente: BigQuery gen-lang-client-0342049346.amb_hidrologia",
+        "Regla de calidad: Valores faltantes se preservan como NULL (nunca se rellenan con 0).",
+        "",
+    ]
+    if df_hist_m is not None and not df_hist_m.empty:
+        n_est = df_hist_m["id_estacion"].nunique()
+        f_min = df_hist_m["fecha"].min()
+        f_max = df_hist_m["fecha"].max()
+        lineas.append(f"Cobertura encontrada: {len(df_hist_m):,} filas | {n_est} estación(es) | {f_min} → {f_max}")
+        for est_id, grp in df_hist_m.groupby("id_estacion"):
+            nom = str(grp["estacion_nombre"].dropna().iloc[0]) if grp["estacion_nombre"].notna().any() else est_id
+            lineas.append("")
+            lineas.append(f"[{est_id} — {nom}]")
+            s_n = pd.to_numeric(grp["nivel_m"], errors="coerce").dropna()
+            if not s_n.empty:
+                lineas.append(
+                    f"  • Nivel / Mira (m):   Válidos={len(s_n):,} | Mín={s_n.min():.3f} | "
+                    f"Prom={s_n.mean():.3f} | Mediana P50={s_n.median():.3f} | Máx={s_n.max():.3f}"
+                )
+            else:
+                lineas.append("  • Nivel / Mira (m):   Sin registros válidos en el período")
+            s_q = pd.to_numeric(grp["caudal_ls"], errors="coerce").dropna()
+            if not s_q.empty:
+                lineas.append(
+                    f"  • Caudal (L/s):       Válidos={len(s_q):,} | Mín={s_q.min():,.2f} | "
+                    f"Prom={s_q.mean():,.2f} | Mediana P50={s_q.median():,.2f} | Máx={s_q.max():,.2f} "
+                    f"| Q10/Estiaje={s_q.quantile(0.10):,.2f}"
+                )
+                lineas.append(
+                    f"  • Caudal (m³/s):      Prom={s_q.mean()/1000.0:.4f} | Máx={s_q.max()/1000.0:.4f}"
+                )
+            else:
+                lineas.append("  • Caudal (L/s):       Sin registros válidos en el período")
+            n_al = int(grp["alerta_calidad"].notna().sum()) if "alerta_calidad" in grp.columns else 0
+            if n_al > 0:
+                lineas.append(f"  • Alertas de calidad MIRA en ventana: {n_al:,} registro(s) etiquetado(s)")
+    else:
+        lineas.append("Sin registros diarios de Mira/Caudal en el período seleccionado.")
+    if df_aforos_m is not None and not df_aforos_m.empty:
+        lineas.append("")
+        lineas.append(f"AFOROS DE CAMPO VALIDADOS (coincide_estacion=TRUE): {len(df_aforos_m):,} medición(es)")
+        s_qa = pd.to_numeric(df_aforos_m["caudal_ls"], errors="coerce").dropna()
+        if not s_qa.empty:
+            lineas.append(f"  • Caudal aforado (L/s): Mín={s_qa.min():,.2f} | Prom={s_qa.mean():,.2f} | Máx={s_qa.max():,.2f}")
+    return "\n".join(lineas)
+
+def generar_excel_historico_hidrometrico_amb(
+    df_hist_m: pd.DataFrame,
+    df_aforos_m: pd.DataFrame,
+    titulo_est: str,
+    desc_periodo: str,
+) -> bytes:
+    """Genera libro Excel multi-hoja oficial amb con OpenPyXL (sin ceros inventados)."""
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.Workbook()
+    ws_res = wb.active
+    ws_res.title = "Resumen_Estadistico"
+
+    fill_hdr = PatternFill(start_color="003358", end_color="003358", fill_type="solid")
+    font_hdr = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    font_title = Font(name="Calibri", size=13, bold=True, color="003358")
+    font_body = Font(name="Calibri", size=10, color="1E293B")
+    thin_side = Side(border_style="thin", color="CBD5E1")
+    border_thin = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    def _estilizar_hoja(ws, df_in: pd.DataFrame, start_row: int = 1):
+        if df_in is None or df_in.empty:
+            ws.cell(row=start_row, column=1, value="Sin datos en el período seleccionado.").font = font_body
+            return
+        d_clean = df_in.copy()
+        for col in d_clean.columns:
+            if str(d_clean[col].dtype).startswith("datetime64"):
+                d_clean[col] = d_clean[col].astype(str)
+        rows = list(dataframe_to_rows(d_clean, index=False, header=True))
+        for r_idx, row_vals in enumerate(rows, start=start_row):
+            for c_idx, val in enumerate(row_vals, start=1):
+                if pd.isna(val):
+                    val = None
+                cell = ws.cell(row=r_idx, column=c_idx, value=val)
+                cell.border = border_thin
+                if r_idx == start_row:
+                    cell.fill = fill_hdr
+                    cell.font = font_hdr
+                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                else:
+                    cell.font = font_body
+        ws.freeze_panes = ws.cell(row=start_row + 1, column=1)
+        last_col = get_column_letter(max(1, len(d_clean.columns)))
+        ws.auto_filter.ref = f"A{start_row}:{last_col}{start_row + len(d_clean)}"
+        for c_idx, col_name in enumerate(d_clean.columns, start=1):
+            max_len = max([len(str(col_name))] + [len(str(x)) for x in d_clean[col_name].dropna().head(200)])
+            ws.column_dimensions[get_column_letter(c_idx)].width = min(42, max(12, max_len + 3))
+
+    ws_res["A1"] = f"MIMAT-C26 | Archivo Hidrométrico Oficial amb — {titulo_est}"
+    ws_res["A1"].font = font_title
+    ws_res["A2"] = f"Período: {desc_periodo} | Generado: {datetime.now(colombia_tz).strftime('%Y-%m-%d %H:%M COT')}"
+    ws_res["A2"].font = Font(name="Calibri", size=10, italic=True, color="475569")
+    ws_res["A3"] = "Regla de calidad: Valores faltantes permanecen vacíos (NULL); nunca se rellenan con cero."
+    ws_res["A3"].font = Font(name="Calibri", size=10, italic=True, color="0F766E")
+
+    filas_res = []
+    if df_hist_m is not None and not df_hist_m.empty:
+        for est_id, grp in df_hist_m.groupby("id_estacion"):
+            nom = str(grp["estacion_nombre"].dropna().iloc[0]) if grp["estacion_nombre"].notna().any() else est_id
+            s_n = pd.to_numeric(grp["nivel_m"], errors="coerce").dropna()
+            s_q = pd.to_numeric(grp["caudal_ls"], errors="coerce").dropna()
+            filas_res.append({
+                "ID_Estacion": est_id,
+                "Nombre_Estacion": nom,
+                "Fecha_Min": str(grp["fecha"].min()),
+                "Fecha_Max": str(grp["fecha"].max()),
+                "Nivel_Validos": int(len(s_n)),
+                "Nivel_Min_m": round(float(s_n.min()), 3) if not s_n.empty else None,
+                "Nivel_Prom_m": round(float(s_n.mean()), 3) if not s_n.empty else None,
+                "Nivel_P50_m": round(float(s_n.median()), 3) if not s_n.empty else None,
+                "Nivel_Max_m": round(float(s_n.max()), 3) if not s_n.empty else None,
+                "Caudal_Validos": int(len(s_q)),
+                "Caudal_Min_Ls": round(float(s_q.min()), 2) if not s_q.empty else None,
+                "Caudal_P10_Estiaje_Ls": round(float(s_q.quantile(0.10)), 2) if not s_q.empty else None,
+                "Caudal_Prom_Ls": round(float(s_q.mean()), 2) if not s_q.empty else None,
+                "Caudal_P50_Ls": round(float(s_q.median()), 2) if not s_q.empty else None,
+                "Caudal_Max_Ls": round(float(s_q.max()), 2) if not s_q.empty else None,
+                "Caudal_Prom_m3s": round(float(s_q.mean() / 1000.0), 4) if not s_q.empty else None,
+                "Alertas_Calidad_MIRA": int(grp["alerta_calidad"].notna().sum()) if "alerta_calidad" in grp.columns else 0,
+            })
+    _estilizar_hoja(ws_res, pd.DataFrame(filas_res), start_row=5)
+
+    cols_diario = [
+        "fecha", "timestamp", "id_estacion", "estacion_nombre",
+        "lectura_06_m", "lectura_18_m", "nivel_m", "caudal_ls", "caudal_m3s",
+        "alerta_calidad", "fuente_nivel", "fuente_caudal",
+    ]
+    ws_dia = wb.create_sheet("Consolidado_Diario")
+    if df_hist_m is not None and not df_hist_m.empty:
+        df_d_out = df_hist_m[[c for c in cols_diario if c in df_hist_m.columns]].copy()
+        df_d_out["fecha"] = df_d_out["fecha"].astype(str)
+        if "timestamp" in df_d_out.columns:
+            df_d_out["timestamp"] = df_d_out["timestamp"].astype(str)
+        df_d_out = df_d_out.rename(columns={"timestamp": "timestamp_utc"})
+        _estilizar_hoja(ws_dia, df_d_out, start_row=1)
+    else:
+        _estilizar_hoja(ws_dia, pd.DataFrame(), start_row=1)
+
+    ws_mes = wb.create_sheet("Consolidado_Mensual")
+    _estilizar_hoja(ws_mes, _agregar_hidrometria_periodo(df_hist_m, "Mensual"), start_row=1)
+
+    ws_anu = wb.create_sheet("Consolidado_Anual")
+    _estilizar_hoja(ws_anu, _agregar_hidrometria_periodo(df_hist_m, "Anual"), start_row=1)
+
+    if df_aforos_m is not None and not df_aforos_m.empty:
+        ws_af = wb.create_sheet("Aforos_Campo")
+        df_af_out = df_aforos_m.copy()
+        df_af_out["fecha"] = df_af_out["fecha"].astype(str)
+        if "timestamp" in df_af_out.columns:
+            df_af_out["timestamp"] = df_af_out["timestamp"].astype(str)
+        _estilizar_hoja(ws_af, df_af_out, start_row=1)
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+def render_modulo_historico_hidrometrico_amb(
+    clave_ui: str,
+    nodo_fijo: str = None,
+    solo_otras_estaciones: bool = False,
+    modo_comparador: bool = False,
+    preseleccion_ids: list = None,
+):
+    """Buscador Zero-SQL sobre vistas oficiales de Miras, Caudales y Aforos amb en BigQuery."""
+    import calendar
+    df_cob, err_cob = consultar_cobertura_hidrometrica_amb()
+    if df_cob.empty:
+        st.info(
+            "📚 **Archivo Hidrométrico Oficial amb (Miras, Caudales y Aforos):** "
+            "Las vistas `v_historico_caudales_miras`, `v_historico_aforos_amb` y "
+            "`v_resumen_cobertura_hidrometrica` aún no están disponibles en BigQuery "
+            "o no se pudieron consultar en este momento. La operación en vivo continúa sin interrupciones."
+        )
+        if err_cob:
+            st.caption(f"Detalle técnico BigQuery: `{err_cob}`")
+        if st.button("🔄 Reintentar consulta BigQuery", key=f"{clave_ui}_retry_bq"):
+            consultar_cobertura_hidrometrica_amb.clear()
+            st.rerun()
+        return
+
+    # 1. Selección de estación(es)
+    if nodo_fijo is not None:
+        id_hist_fijo = MAPA_NODO_MIMAT_A_HIST_AMB.get(nodo_fijo, str(nodo_fijo).upper())
+        if id_hist_fijo not in set(df_cob["id_estacion"].astype(str)):
+            st.info(f"ℹ️ No hay serie histórica cargada en el archivo hidrométrico para **{nodo_fijo}** (`{id_hist_fijo}`).")
+            return
+        ids_sel = [id_hist_fijo]
+    else:
+        if modo_comparador:
+            opciones_ids = sorted(df_cob["id_estacion"].astype(str).tolist())
+            if not opciones_ids:
+                st.info("Sin estaciones disponibles para comparar.")
+                return
+            st.caption("Atajos rápidos de comparación (seleccione 2 o más puntos de las 22 estaciones):")
+            cp1, cp2, cp3 = st.columns(3)
+            preset_key = f"{clave_ui}_preset_sel"
+            ms_key = f"{clave_ui}_estaciones"
+            if cp1.button("🌊 Sistema Tona (Arnania+Carrizal+Golondrinas)", use_container_width=True, key=f"{clave_ui}_p_tona"):
+                st.session_state[preset_key] = [x for x in ["ARNANIA", "CARRIZAL", "GOLONDRINAS"] if x in opciones_ids]
+                st.session_state.pop(ms_key, None)
+                st.rerun()
+            if cp2.button("🏞️ Eje Suratá (Puente Tona + Majadas)", use_container_width=True, key=f"{clave_ui}_p_sur"):
+                st.session_state[preset_key] = [x for x in ["PUENTE_TONA", "MAJADAS"] if x in opciones_ids]
+                st.session_state.pop(ms_key, None)
+                st.rerun()
+            if cp3.button("💧 Florida vs. Arnania", use_container_width=True, key=f"{clave_ui}_p_fl_ar"):
+                st.session_state[preset_key] = [x for x in ["FLORIDA", "ARNANIA"] if x in opciones_ids]
+                st.session_state.pop(ms_key, None)
+                st.rerun()
+            preset_vals = st.session_state.pop(preset_key, None)
+            if preset_vals:
+                default_sel = [x for x in preset_vals if x in opciones_ids]
+            elif preseleccion_ids:
+                default_sel = [x for x in preseleccion_ids if x in opciones_ids]
+            else:
+                default_sel = [x for x in ["ARNANIA", "CARRIZAL", "GOLONDRINAS"] if x in opciones_ids] or [opciones_ids[0]]
+            ids_sel = st.multiselect(
+                "Seleccione 2 o más estaciones a comparar (22 disponibles):",
+                options=opciones_ids,
+                default=default_sel,
+                format_func=lambda eid: f"{ETIQUETAS_HIST_AMB.get(eid, eid)} [{eid}]",
+                key=ms_key,
+            )
+            if not ids_sel:
+                st.info("Seleccione al menos una estación para comparar su histórico.")
+                return
+        else:
+            incluir_principales = st.checkbox(
+                "Incluir también Captaciones activas (Arnania, Carrizal, Golondrinas, Florida) y Majadas para comparar",
+                value=not solo_otras_estaciones,
+                key=f"{clave_ui}_inc_prin",
+            )
+            if solo_otras_estaciones and not incluir_principales:
+                df_opc = df_cob[df_cob["categoria_nodo"] == "CONTROL_O_HISTORICA_AMB"].copy()
+            else:
+                df_opc = df_cob.copy()
+            opciones_ids = sorted(df_opc["id_estacion"].astype(str).tolist())
+            if not opciones_ids:
+                st.info("Sin estaciones disponibles para seleccionar.")
+                return
+            default_sel = ["PUENTE_TONA"] if "PUENTE_TONA" in opciones_ids else [opciones_ids[0]]
+            ids_sel = st.multiselect(
+                "Seleccione estación(es) del archivo histórico amb:",
+                options=opciones_ids,
+                default=default_sel,
+                format_func=lambda eid: f"{ETIQUETAS_HIST_AMB.get(eid, eid)} [{eid}]",
+                key=f"{clave_ui}_estaciones",
+            )
+            if not ids_sel:
+                st.info("Seleccione al menos una estación para explorar su histórico.")
+                return
+
+    # 2. Banner de cobertura real y último día disponible
+    df_cob_sel = df_cob[df_cob["id_estacion"].isin(ids_sel)].copy()
+    f_min_vals = [d for d in df_cob_sel["fecha_min_global"].tolist() if pd.notna(d)]
+    f_max_vals = [d for d in df_cob_sel["fecha_max_global"].tolist() if pd.notna(d)]
+    f_min_g = min(f_min_vals) if f_min_vals else datetime(2004, 1, 1).date()
+    f_max_g = max(f_max_vals) if f_max_vals else datetime.now(colombia_tz).date()
+
+    tot_mira = int(df_cob_sel["mira_registros"].sum())
+    tot_caud = int(df_cob_sel["caudal_registros"].sum())
+    tot_afor = int(df_cob_sel["aforo_registros"].sum())
+    tot_aler = int(df_cob_sel["mira_alertas_calidad"].sum())
+    mira_max_l = [d for d in df_cob_sel["mira_max_fecha"].tolist() if pd.notna(d)]
+    caud_max_l = [d for d in df_cob_sel["caudal_max_fecha"].tolist() if pd.notna(d)]
+    afor_max_l = [d for d in df_cob_sel["aforo_max_fecha"].tolist() if pd.notna(d)]
+    txt_mira_max = str(max(mira_max_l)) if mira_max_l else "Sin datos"
+    txt_caud_max = str(max(caud_max_l)) if caud_max_l else "Sin datos"
+    txt_afor_max = str(max(afor_max_l)) if afor_max_l else "Sin datos"
+
+    if nodo_fijo == "Captacion_Bosconia":
+        titulo_sel = "Captación Bosconia (Ref. Oficial Majadas)"
+        nota_bosconia = (
+            "<br>• 🔗 <em>Referencia hidrológica oficial: Estación Río Suratá — Sector Majadas "
+            "(~1.82 km por cauce aguas arriba de Toma Bosconia; serie oficial 2004–2026).</em>"
+        )
+    else:
+        titulo_sel = (
+            ETIQUETAS_HIST_AMB.get(ids_sel[0], ids_sel[0])
+            if len(ids_sel) == 1
+            else f"{len(ids_sel)} estaciones seleccionadas"
+        )
+        nota_bosconia = ""
+    st.markdown(f"""
+    <div style="background: var(--mimat-card-bg); border: 1px solid rgba(56, 189, 248, 0.35); border-left: 5px solid #00CC96; padding: 12px 16px; border-radius: 10px; margin-bottom: 12px; font-size: 13px; color: var(--mimat-text); line-height: 1.55;">
+        📚 <strong>Cobertura Oficial en BigQuery — {titulo_sel}</strong>{nota_bosconia}<br>
+        • <strong>Rango global disponible:</strong> <code>{f_min_g}</code> → <strong>Último día con datos: <code>{f_max_g}</code></strong><br>
+        • <strong>Miras (nivel):</strong> <code>{tot_mira:,}</code> reg. (último: <code>{txt_mira_max}</code>) &nbsp;|&nbsp;
+          <strong>Caudales diarios:</strong> <code>{tot_caud:,}</code> reg. (último: <code>{txt_caud_max}</code>) &nbsp;|&nbsp;
+          <strong>Aforos campo:</strong> <code>{tot_afor:,}</code> reg. (último: <code>{txt_afor_max}</code>)
+        {f"<br>• ⚠️ <em>{tot_aler:,} lectura(s) MIRA con etiqueta <code>alerta_calidad</code> preservadas para auditoría (puede excluirlas abajo).</em>" if tot_aler > 0 else ""}
+    </div>
+    """, unsafe_allow_html=True)
+
+    # 3. Controles Zero-SQL
+    c_mod, c_var = st.columns([2, 1.3])
+    with c_mod:
+        modo_busqueda = st.radio(
+            "Modo de búsqueda (sin SQL):",
+            [
+                "📅 Día Específico",
+                "📆 Mes Específico",
+                "🗓️ Año Completo / Todo el Histórico",
+                "🎛️ Rango Personalizado",
+            ],
+            horizontal=True,
+            index=2 if len(ids_sel) == 1 else 3,
+            key=f"{clave_ui}_modo",
+        )
+    with c_var:
+        var_vista = st.selectbox(
+            "Variable a graficar:",
+            ["Ambos (Nivel Mira + Caudal)", "Nivel / Mira (m)", "Caudal (L/s y m³/s)"],
+            index=2 if modo_comparador else 0,
+            key=f"{clave_ui}_var",
+        )
+
+    c_opt1, c_opt2 = st.columns(2)
+    with c_opt1:
+        mostrar_aforos = st.checkbox(
+            "🎯 Superponer Aforos de Campo (molinete validado)",
+            value=True,
+            key=f"{clave_ui}_aforos",
+        )
+    with c_opt2:
+        excluir_alertas = st.checkbox(
+            "🛡️ Excluir registros MIRA con alerta_calidad",
+            value=False,
+            key=f"{clave_ui}_excl_alerta",
+        )
+
+    # Determinar ventana de fechas según modo
+    jump_key = f"{clave_ui}_jump_fecha"
+    default_dia = st.session_state.pop(jump_key, None) or f_max_g
+    fecha_obj_dia = None
+    hoy_col_date = datetime.now(colombia_tz).date()
+
+    if modo_busqueda == "📅 Día Específico":
+        fecha_obj_dia = st.date_input(
+            "Seleccione la fecha exacta a consultar:",
+            value=default_dia,
+            min_value=f_min_g,
+            max_value=max(hoy_col_date, f_max_g),
+            key=f"{clave_ui}_dia_inp",
+        )
+        f_ini_q = fecha_obj_dia
+        f_fin_q = fecha_obj_dia
+        desc_periodo = f"Día específico {fecha_obj_dia.strftime('%Y-%m-%d')}"
+    elif modo_busqueda == "📆 Mes Específico":
+        meses_es = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
+        }
+        anios_disp = list(range(f_min_g.year, f_max_g.year + 1))
+        cm1, cm2 = st.columns(2)
+        anio_sel = cm1.selectbox("Año:", anios_disp, index=len(anios_disp) - 1, key=f"{clave_ui}_mes_anio")
+        mes_def = f_max_g.month if anio_sel == f_max_g.year else 1
+        mes_sel = cm2.selectbox(
+            "Mes:",
+            list(meses_es.keys()),
+            index=mes_def - 1,
+            format_func=lambda m: f"{meses_es[m]} {anio_sel}",
+            key=f"{clave_ui}_mes_num",
+        )
+        ult_d_mes = calendar.monthrange(int(anio_sel), int(mes_sel))[1]
+        f_ini_q = datetime(int(anio_sel), int(mes_sel), 1).date()
+        f_fin_q = datetime(int(anio_sel), int(mes_sel), ult_d_mes).date()
+        desc_periodo = f"{meses_es[int(mes_sel)]} {anio_sel} ({f_ini_q} → {f_fin_q})"
+    elif modo_busqueda == "🗓️ Año Completo / Todo el Histórico":
+        anios_opts = ["Todo el histórico disponible"] + [str(a) for a in range(f_max_g.year, f_min_g.year - 1, -1)]
+        sel_anio_opt = st.selectbox("Seleccione año o histórico completo:", anios_opts, index=1 if len(anios_opts) > 1 else 0, key=f"{clave_ui}_anio_opt")
+        if sel_anio_opt == "Todo el histórico disponible":
+            f_ini_q = f_min_g
+            f_fin_q = f_max_g
+            desc_periodo = f"Todo el histórico ({f_ini_q} → {f_fin_q})"
+        else:
+            a_int = int(sel_anio_opt)
+            f_ini_q = datetime(a_int, 1, 1).date()
+            f_fin_q = datetime(a_int, 12, 31).date()
+            desc_periodo = f"Año completo {a_int} ({f_ini_q} → {f_fin_q})"
+    else:
+        default_ini_r = max(f_min_g, f_max_g - timedelta(days=365))
+        cr1, cr2 = st.columns(2)
+        f_ini_q = cr1.date_input("Fecha Inicio:", value=default_ini_r, min_value=f_min_g, max_value=f_max_g, key=f"{clave_ui}_r_ini")
+        f_fin_q = cr2.date_input("Fecha Fin:", value=f_max_g, min_value=f_min_g, max_value=f_max_g, key=f"{clave_ui}_r_fin")
+        if f_ini_q > f_fin_q:
+            f_ini_q, f_fin_q = f_fin_q, f_ini_q
+        desc_periodo = f"Rango personalizado ({f_ini_q} → {f_fin_q})"
+
+    # 4. Consulta BigQuery
+    ids_tuple = tuple(sorted(ids_sel))
+    with st.spinner("Consultando archivo hidrométrico oficial en BigQuery..."):
+        df_hm = consultar_historico_caudales_miras_amb(ids_tuple, str(f_ini_q), str(f_fin_q), excluir_alertas=excluir_alertas)
+        df_af = consultar_aforos_historicos_amb(ids_tuple, str(f_ini_q), str(f_fin_q)) if mostrar_aforos else pd.DataFrame()
+
+    # 5. Aviso inteligente si no hay datos en la fecha buscada
+    if df_hm.empty and df_af.empty:
+        cerc = consultar_fechas_cercanas_hidrometrica_amb(ids_tuple, str(f_ini_q))
+        ult_disp = cerc.get("ultimo_dia_disponible") or f_max_g
+        ant_cerc = cerc.get("anterior_cercano")
+        sig_cerc = cerc.get("siguiente_cercano")
+        st.warning(
+            f"⚠️ No se encontraron registros para **{desc_periodo}** en **{titulo_sel}**.\n\n"
+            f"• **Último día disponible con datos:** `{ult_disp}`\n"
+            f"• **Fecha anterior más cercana:** `{ant_cerc if ant_cerc else 'N/A'}` &nbsp;|&nbsp; "
+            f"**Fecha siguiente más cercana:** `{sig_cerc if sig_cerc else 'N/A'}`"
+        )
+        if modo_busqueda == "📅 Día Específico" and ult_disp is not None:
+            if st.button(f"⚡ Ir al último día disponible ({ult_disp})", key=f"{clave_ui}_btn_jump"):
+                st.session_state[jump_key] = ult_disp
+                st.session_state.pop(f"{clave_ui}_dia_inp", None)
+                st.rerun()
+        return
+
+    # 6. KPIs reales sobre valores válidos (sin ceros inventados)
+    s_niv = pd.to_numeric(df_hm["nivel_m"], errors="coerce").dropna() if ("nivel_m" in df_hm.columns and not df_hm.empty) else pd.Series(dtype=float)
+    s_q = pd.to_numeric(df_hm["caudal_ls"], errors="coerce").dropna() if ("caudal_ls" in df_hm.columns and not df_hm.empty) else pd.Series(dtype=float)
+    n_al_win = int(df_hm["alerta_calidad"].notna().sum()) if ("alerta_calidad" in df_hm.columns and not df_hm.empty) else 0
+
+    k1, k2, k3, k4 = st.columns(4)
+    if not s_niv.empty:
+        k1.metric("📏 Nivel Medio / Mira", f"{s_niv.mean():.3f} m", delta=f"Mín {s_niv.min():.3f} • Máx {s_niv.max():.3f} m", delta_color="off")
+        k2.metric("📐 Nivel Mediana (P50)", f"{s_niv.median():.3f} m", delta=f"{len(s_niv):,} días válidos", delta_color="off")
+    else:
+        k1.metric("📏 Nivel Medio / Mira", "Sin datos")
+        k2.metric("📐 Nivel Mediana (P50)", "Sin datos")
+    if not s_q.empty:
+        k3.metric("💧 Caudal Medio", f"{s_q.mean():,.1f} L/s", delta=f"{s_q.mean()/1000.0:.3f} m³/s • P50: {s_q.median():,.1f} L/s", delta_color="off")
+        k4.metric("🌊 Caudal Máx / Mín", f"{s_q.max():,.1f} L/s", delta=f"Mín {s_q.min():,.1f} L/s • {len(s_q):,} días", delta_color="off")
+    else:
+        k3.metric("💧 Caudal Medio", "Sin datos")
+        k4.metric("🌊 Caudal Máx / Mín", "Sin datos")
+
+    if n_al_win > 0:
+        st.caption(f"⚠️ Esta ventana incluye **{n_al_win:,}** lectura(s) MIRA con etiqueta `alerta_calidad` (no se han rellenado ceros).")
+
+    # 7. Gráfica SCADA Dark (connectgaps=False, tema unificado via mostrar_grafica_plotly)
+    if modo_busqueda != "📅 Día Específico" and (not df_hm.empty or not df_af.empty):
+        fig_h = make_subplots(specs=[[{"secondary_y": True}]]) if (len(ids_sel) == 1 and var_vista == "Ambos (Nivel Mira + Caudal)") else go.Figure()
+        usar_doble_eje = (len(ids_sel) == 1 and var_vista == "Ambos (Nivel Mira + Caudal)")
+
+        if len(ids_sel) == 1:
+            eid = ids_sel[0]
+            if not df_hm.empty:
+                df_ord = df_hm.sort_values("fecha")
+                if var_vista in ("Ambos (Nivel Mira + Caudal)", "Nivel / Mira (m)") and df_ord["nivel_m"].notna().any():
+                    tr_n = go.Scatter(
+                        x=df_ord["fecha"],
+                        y=df_ord["nivel_m"],
+                        mode="lines",
+                        connectgaps=False,
+                        name="Nivel Mira (m)",
+                        line=dict(color="#38BDF8", width=2.1),
+                    )
+                    if usar_doble_eje:
+                        fig_h.add_trace(tr_n, secondary_y=False)
+                    else:
+                        fig_h.add_trace(tr_n)
+                if var_vista in ("Ambos (Nivel Mira + Caudal)", "Caudal (L/s y m³/s)") and df_ord["caudal_ls"].notna().any():
+                    tr_q = go.Scatter(
+                        x=df_ord["fecha"],
+                        y=df_ord["caudal_ls"],
+                        mode="lines",
+                        connectgaps=False,
+                        name="Caudal Diario (L/s)",
+                        line=dict(color="#00CC96", width=2.2),
+                    )
+                    if usar_doble_eje:
+                        fig_h.add_trace(tr_q, secondary_y=True)
+                    else:
+                        fig_h.add_trace(tr_q)
+            if mostrar_aforos and not df_af.empty:
+                if var_vista in ("Ambos (Nivel Mira + Caudal)", "Caudal (L/s y m³/s)") and df_af["caudal_ls"].notna().any():
+                    tr_af = go.Scatter(
+                        x=df_af["fecha"],
+                        y=df_af["caudal_ls"],
+                        mode="markers",
+                        name="Aforos Campo (L/s)",
+                        marker=dict(color="#FFBB00", size=8, symbol="diamond", line=dict(color="#FFFFFF", width=1)),
+                    )
+                    if usar_doble_eje:
+                        fig_h.add_trace(tr_af, secondary_y=True)
+                    else:
+                        fig_h.add_trace(tr_af)
+                elif var_vista == "Nivel / Mira (m)" and df_af["lectura_mira_m"].notna().any():
+                    fig_h.add_trace(go.Scatter(
+                        x=df_af["fecha"],
+                        y=df_af["lectura_mira_m"],
+                        mode="markers",
+                        name="Aforos Mira (m)",
+                        marker=dict(color="#FFBB00", size=8, symbol="diamond", line=dict(color="#FFFFFF", width=1)),
+                    ))
+            if usar_doble_eje:
+                fig_h.update_yaxes(title_text="Nivel / Mira (m)", secondary_y=False)
+                fig_h.update_yaxes(title_text="Caudal (L/s)", secondary_y=True, showgrid=False)
+            else:
+                fig_h.update_yaxes(title_text="Nivel / Mira (m)" if var_vista == "Nivel / Mira (m)" else "Caudal (L/s)")
+        else:
+            paleta = ["#38BDF8", "#00CC96", "#FFBB00", "#FF8000", "#AB63FA", "#FF4B4B", "#64FFDA", "#F472B6"]
+            col_comp = "nivel_m" if var_vista == "Nivel / Mira (m)" else "caudal_ls"
+            lbl_comp = "Nivel / Mira (m)" if col_comp == "nivel_m" else "Caudal (L/s)"
+            if not df_hm.empty and col_comp in df_hm.columns:
+                for i, eid in enumerate(ids_sel):
+                    sub = df_hm[df_hm["id_estacion"] == eid].sort_values("fecha")
+                    if sub[col_comp].notna().any():
+                        fig_h.add_trace(go.Scatter(
+                            x=sub["fecha"],
+                            y=sub[col_comp],
+                            mode="lines",
+                            connectgaps=False,
+                            name=f"{eid} ({lbl_comp})",
+                            line=dict(color=paleta[i % len(paleta)], width=2.0),
+                        ))
+            fig_h.update_yaxes(title_text=lbl_comp)
+
+        fig_h.update_layout(
+            title=f"📈 Histórico Hidrométrico Oficial — {titulo_sel} ({desc_periodo})",
+            xaxis_title="Fecha (COT)",
+            height=380,
+            template=PLOTLY_TEMPLATE_ACTIVO,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            margin=dict(t=55, b=20, l=15, r=15),
+        )
+        mostrar_grafica_plotly(fig_h, use_container_width=True)
+
+    # 8. Pestañas de tablas y descargas oficiales
+    t_dia, t_mes, t_anu, t_afo = st.tabs([
+        "📅 Consolidado Diario",
+        "🗓️ Consolidado Mensual",
+        "🏆 Consolidado Anual",
+        f"🎯 Aforos de Campo ({len(df_af)})",
+    ])
+    with t_dia:
+        if not df_hm.empty:
+            cols_show = [c for c in ["fecha", "id_estacion", "estacion_nombre", "lectura_06_m", "lectura_18_m", "nivel_m", "caudal_ls", "caudal_m3s", "alerta_calidad", "fuente_nivel", "fuente_caudal"] if c in df_hm.columns]
+            st.dataframe(df_hm[cols_show].sort_values(["fecha", "id_estacion"], ascending=[False, True]), use_container_width=True, hide_index=True)
+        else:
+            st.info("Sin registros diarios de Mira/Caudal en esta ventana.")
+    with t_mes:
+        df_mes_v = _agregar_hidrometria_periodo(df_hm, "Mensual")
+        if not df_mes_v.empty:
+            st.dataframe(df_mes_v, use_container_width=True, hide_index=True)
+        else:
+            st.info("Sin datos suficientes para consolidado mensual.")
+    with t_anu:
+        df_anu_v = _agregar_hidrometria_periodo(df_hm, "Anual")
+        if not df_anu_v.empty:
+            st.dataframe(df_anu_v, use_container_width=True, hide_index=True)
+        else:
+            st.info("Sin datos suficientes para consolidado anual.")
+    with t_afo:
+        if not df_af.empty:
+            cols_af_show = [c for c in ["fecha", "id_estacion", "estacion_nombre", "lectura_mira_m", "caudal_ls", "caudal_m3s", "velocidad_m_s", "area_m2", "ancho_m", "fuente_archivo"] if c in df_af.columns]
+            st.dataframe(df_af[cols_af_show].sort_values(["fecha", "id_estacion"], ascending=[False, True]), use_container_width=True, hide_index=True)
+        else:
+            st.info("Sin aforos de campo validados en el período seleccionado (o filtro de aforos desactivado).")
+
+    sufijo_arch = "_".join(ids_sel[:2]) + (f"_mas{len(ids_sel)-2}" if len(ids_sel) > 2 else "")
+    marca_t = datetime.now(colombia_tz).strftime("%Y%m%d_%H%M")
+    csv_hm_bytes = (df_hm if not df_hm.empty else df_af).to_csv(index=False).encode("utf-8-sig")
+    txt_resumen = generar_resumen_txt_hidrometrico_amb(df_hm, df_af, titulo_sel, desc_periodo)
+
+    cd1, cd2, cd3 = st.columns(3)
+    with cd1:
+        try:
+            xlsx_hm_bytes = generar_excel_historico_hidrometrico_amb(df_hm, df_af, titulo_sel, desc_periodo)
+            st.download_button(
+                "📊 Descargar Excel Oficial (.xlsx)",
+                xlsx_hm_bytes,
+                f"Historico_Hidrometrico_{sufijo_arch}_{marca_t}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True,
+                key=f"{clave_ui}_dl_xlsx",
+            )
+        except Exception:
+            st.download_button(
+                "📊 Descargar CSV (.csv)",
+                csv_hm_bytes,
+                f"Historico_Hidrometrico_{sufijo_arch}_{marca_t}.csv",
+                "text/csv",
+                use_container_width=True,
+                key=f"{clave_ui}_dl_xlsx_fb",
+            )
+    with cd2:
+        st.download_button(
+            "📝 Descargar Datos (.csv UTF-8)",
+            csv_hm_bytes,
+            f"Historico_Hidrometrico_{sufijo_arch}_{marca_t}.csv",
+            "text/csv",
+            use_container_width=True,
+            key=f"{clave_ui}_dl_csv",
+        )
+    with cd3:
+        st.download_button(
+            "📄 Resumen Estadístico (.txt)",
+            txt_resumen.encode("utf-8"),
+            f"Resumen_Hidrometrico_{sufijo_arch}_{marca_t}.txt",
+            "text/plain",
+            use_container_width=True,
+            key=f"{clave_ui}_dl_txt",
+        )
+
+
+def render_panel_archivo_otras_estaciones_y_comparador(clave_base: str, incluir_tab_captaciones: bool = False):
+    """Organiza las 17 estaciones adicionales en consulta individual vs. comparador multi-estación."""
+    etiquetas_tabs = [
+        "🏞️ Estación Individual (17 Otras Estaciones)",
+        "⚖️ Comparador Multi-Estación (22 Puntos)",
+    ]
+    if incluir_tab_captaciones:
+        etiquetas_tabs.append("🚰 5 Captaciones & Majadas")
+    tabs_hist = st.tabs(etiquetas_tabs)
+
+    with tabs_hist[0]:
+        filtro_grp = st.radio(
+            "Filtrar grupo de estaciones:",
+            [
+                "🟢 Control Reciente 2024–2026 (10)",
+                "🏛️ Históricas / Solo Aforos (7)",
+                "📋 Todas las 17",
+            ],
+            horizontal=True,
+            key=f"{clave_base}_grp_filtro",
+        )
+        if filtro_grp.startswith("🟢"):
+            lista_17 = list(ESTACIONES_CONTROL_RECIENTE_AMB)
+        elif filtro_grp.startswith("🏛️"):
+            lista_17 = list(ESTACIONES_HISTORICAS_ARCHIVO_AMB)
+        else:
+            lista_17 = sorted(ESTACIONES_CONTROL_RECIENTE_AMB + ESTACIONES_HISTORICAS_ARCHIVO_AMB)
+        est_sel = st.selectbox(
+            "Seleccione la estación a consultar:",
+            options=lista_17,
+            format_func=lambda eid: f"{ETIQUETAS_HIST_AMB.get(eid, eid)} [{eid}]",
+            key=f"{clave_base}_sel_ind",
+        )
+        render_modulo_historico_hidrometrico_amb(clave_ui=f"{clave_base}_ind", nodo_fijo=est_sel)
+
+    with tabs_hist[1]:
+        render_modulo_historico_hidrometrico_amb(
+            clave_ui=f"{clave_base}_cmp",
+            nodo_fijo=None,
+            solo_otras_estaciones=False,
+            modo_comparador=True,
+        )
+
+    if incluir_tab_captaciones:
+        with tabs_hist[2]:
+            etq_cap_maj = {
+                "Arnania": "🚰 Arnania — RQ30",
+                "Golondrinas": "🚰 Golondrinas — RQ30",
+                "Carrizal": "🚰 Carrizal — RQ30",
+                "Florida_Rio_Frio": "🚰 Florida — Río Frío (RQ30)",
+                "Captacion_Bosconia": "🚰 Captación Bosconia (Ref. Majadas)",
+                "Surata": "🏞️ Río Suratá — Majadas (Fluvial)",
+            }
+            cap_sel = st.selectbox(
+                "Seleccione Captación o Majadas:",
+                options=list(etq_cap_maj.keys()),
+                format_func=lambda k: etq_cap_maj.get(k, k),
+                key=f"{clave_base}_sel_cap",
+            )
+            render_modulo_historico_hidrometrico_amb(clave_ui=f"{clave_base}_cap", nodo_fijo=cap_sel)
+
 # ============================================================
 # 8. PESTAÑAS PRINCIPALES DEL SISTEMA (8 PESTAÑAS)
 # ============================================================
+if es_grupo_archivo_historico:
+    st.markdown(
+        '<div style="background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.35); '
+        'border-left: 5px solid #38BDF8; padding: 10px 16px; border-radius: 10px; margin-bottom: 12px; '
+        'font-size: 13px; color: #E2E8F0;">'
+        '📚 <strong>Modo Archivo Hidrométrico Activo:</strong> únicamente está habilitada la pestaña '
+        '<strong>📈 Series de Tiempo &amp; Descargas</strong>. Las demás pestañas de monitoreo en vivo '
+        '(<em>Situación Actual, Embalse, Radar, IA, Alerta Temprana, Eventos y Fundamento</em>) están '
+        'inhabilitadas en esta categoría. Cambie la <strong>Categoría</strong> arriba para volver al monitoreo 24/7.'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    (tab_series_solo,) = st.tabs(["📈 Series de Tiempo & Descargas"])
+    with tab_series_solo:
+        st.subheader("📈 Series de Tiempo & Descargas — Archivo Hidrométrico amb")
+        render_panel_archivo_otras_estaciones_y_comparador(clave_base="cat5_hist", incluir_tab_captaciones=True)
+    st.sidebar.markdown("---")
+    st.sidebar.markdown(f"**Arquitectura y Desarrollo:** {AUTOR}")
+    st.sidebar.markdown(f"**Liderazgo Institucional (amb):** {LIDER_INSTITUCIONAL}")
+    st.sidebar.caption("Proyecto MIMAT-C26 • amb S.A. E.S.P.")
+    st.stop()
+
+
 tab_situacion, tab_embalse_2026, tab_radar_72h, tab_series, tab_ia, tab_resumen_alertas, tab_eventos, tab_matematica = st.tabs([
     "📊 Situación Actual",
     "🌊 Gestión Embalse & Sequía",
@@ -11388,853 +12401,6 @@ with tab_radar_72h:
         # Hoja de Datos / Ficha de Georreferenciación y Metadatos del Punto Seleccionado
         mostrar_ficha_geografica_estacion(seleccion)
 # ------------------------------------------------------------
-# MÓDULO HISTÓRICO HIDROMÉTRICO ZERO-SQL (MIRAS, CAUDALES Y AFOROS amb)
-# ------------------------------------------------------------
-MAPA_NODO_MIMAT_A_HIST_AMB = {
-    "Arnania": "ARNANIA",
-    "Carrizal": "CARRIZAL",
-    "Golondrinas": "GOLONDRINAS",
-    "Florida_Rio_Frio": "FLORIDA",
-    "Surata": "MAJADAS",
-}
-
-ETIQUETAS_HIST_AMB = {
-    "ARNANIA": "Arnania (Captación RQ30)",
-    "CARRIZAL": "Carrizal (Captación RQ30)",
-    "GOLONDRINAS": "Golondrinas (Captación RQ30)",
-    "FLORIDA": "Florida — Río Frío (Captación RQ30)",
-    "MAJADAS": "Majadas — Río Suratá (Fluvial)",
-    "ANTALA": "Antala",
-    "CERS": "CERS",
-    "COLA_DEL_EMBALSE": "Cola del Embalse",
-    "CONFLUENCIA": "Confluencia",
-    "EL_POZO": "El Pozo",
-    "EL_ROBLE": "El Roble",
-    "EL_SALADITO": "El Saladito",
-    "GUAYABALES": "Guayabales",
-    "LA_BAJA": "La Baja",
-    "LOS_ARCOS": "Los Arcos",
-    "MONGORA": "Mongora",
-    "PANAGA": "Pánaga",
-    "PIEDRAS_BLANCAS": "Piedras Blancas",
-    "PUENTE_TONA": "Puente Tona",
-    "TAHONA": "Tahona",
-    "UNA_DE_GATO": "Uña de Gato",
-    "VETAS": "Vetas",
-}
-
-def _validar_ids_hist_amb(ids_estacion) -> list:
-    import re
-    if not ids_estacion:
-        return []
-    salida = []
-    for x in ids_estacion:
-        sx = str(x or "").strip().upper()
-        if re.fullmatch(r"[A-Z0-9_]+", sx) and sx not in salida:
-            salida.append(sx)
-    return salida
-
-def _validar_fecha_iso_hist_amb(fecha_str: str) -> str:
-    import re
-    sf = str(fecha_str or "").strip()
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", sf):
-        return sf
-    return ""
-
-@st.cache_data(ttl=600, show_spinner=False)
-def consultar_cobertura_hidrometrica_amb() -> tuple:
-    """Consulta ligera de cobertura y último día disponible por estación (22 estaciones) sin db-dtypes."""
-    try:
-        q = """
-        SELECT
-            id_estacion,
-            nodo_mimat_id,
-            estacion_nombre,
-            categoria_nodo,
-            mira_registros,
-            mira_min_fecha,
-            mira_max_fecha,
-            mira_alertas_calidad,
-            caudal_registros,
-            caudal_min_fecha,
-            caudal_max_fecha,
-            aforo_registros,
-            aforo_min_fecha,
-            aforo_max_fecha,
-            fecha_min_global,
-            fecha_max_global
-        FROM `gen-lang-client-0342049346.amb_hidrologia.v_resumen_cobertura_hidrometrica`
-        """
-        rows = [dict(r) for r in client.query(q).result()]
-        df = pd.DataFrame(rows)
-        if df.empty:
-            return pd.DataFrame(), "La vista v_resumen_cobertura_hidrometrica devolvió 0 filas."
-        for c_i in ["mira_registros", "mira_alertas_calidad", "caudal_registros", "aforo_registros"]:
-            if c_i in df.columns:
-                df[c_i] = pd.to_numeric(df[c_i], errors="coerce").fillna(0).astype(int)
-        for c_f in [
-            "mira_min_fecha", "mira_max_fecha",
-            "caudal_min_fecha", "caudal_max_fecha",
-            "aforo_min_fecha", "aforo_max_fecha",
-            "fecha_min_global", "fecha_max_global",
-        ]:
-            if c_f in df.columns:
-                df[c_f] = pd.to_datetime(df[c_f], errors="coerce").dt.date
-        return df, None
-    except Exception as ex:
-        return pd.DataFrame(), str(ex)
-
-@st.cache_data(ttl=900, show_spinner=False)
-def consultar_historico_caudales_miras_amb(
-    ids_estacion: tuple,
-    fecha_ini: str,
-    fecha_fin: str,
-    excluir_alertas: bool = False,
-) -> pd.DataFrame:
-    """Consulta oficial a v_historico_caudales_miras (NULL permanece NULL, nunca 0)."""
-    ids_ok = _validar_ids_hist_amb(ids_estacion)
-    f_ini_ok = _validar_fecha_iso_hist_amb(fecha_ini)
-    f_fin_ok = _validar_fecha_iso_hist_amb(fecha_fin)
-    if not ids_ok or not f_ini_ok or not f_fin_ok:
-        return pd.DataFrame()
-    in_sql = ", ".join(f"'{s}'" for s in ids_ok)
-    filtro_alerta = "AND alerta_calidad IS NULL" if excluir_alertas else ""
-    q = f"""
-    SELECT
-        fecha,
-        timestamp,
-        anio,
-        mes,
-        dia,
-        id_estacion,
-        nodo_mimat_id,
-        estacion_nombre,
-        categoria_nodo,
-        lectura_06_m,
-        lectura_18_m,
-        nivel_m,
-        nivel_cm,
-        caudal_ls,
-        caudal_m3s,
-        fuente_nivel,
-        fuente_caudal,
-        alerta_calidad,
-        observaciones
-    FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_caudales_miras`
-    WHERE id_estacion IN ({in_sql})
-      AND fecha BETWEEN DATE('{f_ini_ok}') AND DATE('{f_fin_ok}')
-      {filtro_alerta}
-    ORDER BY fecha ASC, id_estacion ASC
-    """
-    try:
-        rows = [dict(r) for r in client.query(q).result()]
-        df = pd.DataFrame(rows)
-        if df.empty:
-            return pd.DataFrame()
-        df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce").dt.date
-        for c_n in ["lectura_06_m", "lectura_18_m", "nivel_m", "nivel_cm", "caudal_ls", "caudal_m3s"]:
-            if c_n in df.columns:
-                df[c_n] = pd.to_numeric(df[c_n], errors="coerce")
-        return df
-    except Exception:
-        return pd.DataFrame()
-
-@st.cache_data(ttl=900, show_spinner=False)
-def consultar_fechas_cercanas_hidrometrica_amb(ids_estacion: tuple, fecha_objetivo: str) -> dict:
-    """Devuelve primer día, último día disponible y fechas vecinas cuando un día no tiene registros."""
-    res = {
-        "primer_dia_disponible": None,
-        "ultimo_dia_disponible": None,
-        "anterior_cercano": None,
-        "siguiente_cercano": None,
-    }
-    ids_ok = _validar_ids_hist_amb(ids_estacion)
-    f_ok = _validar_fecha_iso_hist_amb(fecha_objetivo)
-    if not ids_ok or not f_ok:
-        return res
-    in_sql = ", ".join(f"'{s}'" for s in ids_ok)
-    q = f"""
-    SELECT
-        MIN(fecha) AS primer_dia_disponible,
-        MAX(fecha) AS ultimo_dia_disponible,
-        MAX(IF(fecha < DATE('{f_ok}'), fecha, NULL)) AS anterior_cercano,
-        MIN(IF(fecha > DATE('{f_ok}'), fecha, NULL)) AS siguiente_cercano
-    FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_caudales_miras`
-    WHERE id_estacion IN ({in_sql})
-      AND (nivel_m IS NOT NULL OR caudal_ls IS NOT NULL)
-    """
-    try:
-        rows = list(client.query(q).result())
-        if rows:
-            r = dict(rows[0])
-            for k in res:
-                res[k] = r.get(k)
-    except Exception:
-        pass
-    return res
-
-@st.cache_data(ttl=900, show_spinner=False)
-def consultar_aforos_historicos_amb(ids_estacion: tuple, fecha_ini: str, fecha_fin: str) -> pd.DataFrame:
-    """Consulta oficial a v_historico_aforos_amb (ya filtrada con coincide_estacion = TRUE)."""
-    ids_ok = _validar_ids_hist_amb(ids_estacion)
-    f_ini_ok = _validar_fecha_iso_hist_amb(fecha_ini)
-    f_fin_ok = _validar_fecha_iso_hist_amb(fecha_fin)
-    if not ids_ok or not f_ini_ok or not f_fin_ok:
-        return pd.DataFrame()
-    in_sql = ", ".join(f"'{s}'" for s in ids_ok)
-    q = f"""
-    SELECT
-        fecha,
-        timestamp,
-        anio,
-        id_estacion,
-        nodo_mimat_id,
-        estacion_nombre,
-        lectura_mira_m,
-        lectura_mira_cm,
-        velocidad_m_s,
-        area_m2,
-        ancho_m,
-        caudal_m3s,
-        caudal_ls,
-        nivel_inicial_m,
-        nivel_final_m,
-        nivel_medio_m,
-        Ho_m,
-        hora_inicial,
-        hora_final,
-        fuente_archivo,
-        formato_origen
-    FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_aforos_amb`
-    WHERE id_estacion IN ({in_sql})
-      AND fecha BETWEEN DATE('{f_ini_ok}') AND DATE('{f_fin_ok}')
-    ORDER BY fecha ASC, id_estacion ASC
-    """
-    try:
-        rows = [dict(r) for r in client.query(q).result()]
-        df = pd.DataFrame(rows)
-        if df.empty:
-            return pd.DataFrame()
-        df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce").dt.date
-        for c_n in ["lectura_mira_m", "lectura_mira_cm", "velocidad_m_s", "area_m2", "ancho_m", "caudal_m3s", "caudal_ls", "nivel_inicial_m", "nivel_final_m", "nivel_medio_m", "Ho_m"]:
-            if c_n in df.columns:
-                df[c_n] = pd.to_numeric(df[c_n], errors="coerce")
-        return df
-    except Exception:
-        return pd.DataFrame()
-
-def _agregar_hidrometria_periodo(df_hist_m: pd.DataFrame, freq: str) -> pd.DataFrame:
-    """Agrega datos diarios a Mensual o Anual preservando NULL (sin rellenar con ceros)."""
-    if df_hist_m is None or df_hist_m.empty:
-        return pd.DataFrame()
-    d = df_hist_m.copy()
-    d["_f_dt"] = pd.to_datetime(d["fecha"], errors="coerce")
-    d = d.dropna(subset=["_f_dt"])
-    if d.empty:
-        return pd.DataFrame()
-    if freq == "Mensual":
-        d["Periodo"] = d["_f_dt"].dt.strftime("%Y-%m")
-    else:
-        d["Periodo"] = d["_f_dt"].dt.strftime("%Y")
-    agg_df = (
-        d.groupby(["id_estacion", "estacion_nombre", "Periodo"], dropna=False)
-        .agg(
-            Dias_Nivel_Validos=("nivel_m", "count"),
-            Nivel_Min_m=("nivel_m", "min"),
-            Nivel_Prom_m=("nivel_m", "mean"),
-            Nivel_Max_m=("nivel_m", "max"),
-            Dias_Caudal_Validos=("caudal_ls", "count"),
-            Caudal_Min_Ls=("caudal_ls", "min"),
-            Caudal_Prom_Ls=("caudal_ls", "mean"),
-            Caudal_Max_Ls=("caudal_ls", "max"),
-            Caudal_Prom_m3s=("caudal_m3s", "mean"),
-            Alertas_Calidad=("alerta_calidad", lambda s: int(s.notna().sum())),
-        )
-        .reset_index()
-        .sort_values(["Periodo", "id_estacion"])
-    )
-    for col_r, decs in [
-        ("Nivel_Min_m", 3), ("Nivel_Prom_m", 3), ("Nivel_Max_m", 3),
-        ("Caudal_Min_Ls", 2), ("Caudal_Prom_Ls", 2), ("Caudal_Max_Ls", 2),
-        ("Caudal_Prom_m3s", 4),
-    ]:
-        if col_r in agg_df.columns:
-            agg_df[col_r] = agg_df[col_r].round(decs)
-    return agg_df
-
-def generar_resumen_txt_hidrometrico_amb(
-    df_hist_m: pd.DataFrame,
-    df_aforos_m: pd.DataFrame,
-    titulo_est: str,
-    desc_periodo: str,
-) -> str:
-    """Genera resumen estadístico en texto plano oficial amb (sin ceros inventados)."""
-    ahora_txt = datetime.now(colombia_tz).strftime("%Y-%m-%d %H:%M COT")
-    lineas = [
-        f"RESUMEN HIDROMÉTRICO OFICIAL — MIMAT-C26 (amb) [{titulo_est}]",
-        "=" * 68,
-        f"Generado: {ahora_txt}",
-        f"Período consultado: {desc_periodo}",
-        "Fuente: BigQuery gen-lang-client-0342049346.amb_hidrologia",
-        "Regla de calidad: Valores faltantes se preservan como NULL (nunca se rellenan con 0).",
-        "",
-    ]
-    if df_hist_m is not None and not df_hist_m.empty:
-        n_est = df_hist_m["id_estacion"].nunique()
-        f_min = df_hist_m["fecha"].min()
-        f_max = df_hist_m["fecha"].max()
-        lineas.append(f"Cobertura encontrada: {len(df_hist_m):,} filas | {n_est} estación(es) | {f_min} → {f_max}")
-        for est_id, grp in df_hist_m.groupby("id_estacion"):
-            nom = str(grp["estacion_nombre"].dropna().iloc[0]) if grp["estacion_nombre"].notna().any() else est_id
-            lineas.append("")
-            lineas.append(f"[{est_id} — {nom}]")
-            s_n = pd.to_numeric(grp["nivel_m"], errors="coerce").dropna()
-            if not s_n.empty:
-                lineas.append(
-                    f"  • Nivel / Mira (m):   Válidos={len(s_n):,} | Mín={s_n.min():.3f} | "
-                    f"Prom={s_n.mean():.3f} | Mediana P50={s_n.median():.3f} | Máx={s_n.max():.3f}"
-                )
-            else:
-                lineas.append("  • Nivel / Mira (m):   Sin registros válidos en el período")
-            s_q = pd.to_numeric(grp["caudal_ls"], errors="coerce").dropna()
-            if not s_q.empty:
-                lineas.append(
-                    f"  • Caudal (L/s):       Válidos={len(s_q):,} | Mín={s_q.min():,.2f} | "
-                    f"Prom={s_q.mean():,.2f} | Mediana P50={s_q.median():,.2f} | Máx={s_q.max():,.2f} "
-                    f"| Q10/Estiaje={s_q.quantile(0.10):,.2f}"
-                )
-                lineas.append(
-                    f"  • Caudal (m³/s):      Prom={s_q.mean()/1000.0:.4f} | Máx={s_q.max()/1000.0:.4f}"
-                )
-            else:
-                lineas.append("  • Caudal (L/s):       Sin registros válidos en el período")
-            n_al = int(grp["alerta_calidad"].notna().sum()) if "alerta_calidad" in grp.columns else 0
-            if n_al > 0:
-                lineas.append(f"  • Alertas de calidad MIRA en ventana: {n_al:,} registro(s) etiquetado(s)")
-    else:
-        lineas.append("Sin registros diarios de Mira/Caudal en el período seleccionado.")
-    if df_aforos_m is not None and not df_aforos_m.empty:
-        lineas.append("")
-        lineas.append(f"AFOROS DE CAMPO VALIDADOS (coincide_estacion=TRUE): {len(df_aforos_m):,} medición(es)")
-        s_qa = pd.to_numeric(df_aforos_m["caudal_ls"], errors="coerce").dropna()
-        if not s_qa.empty:
-            lineas.append(f"  • Caudal aforado (L/s): Mín={s_qa.min():,.2f} | Prom={s_qa.mean():,.2f} | Máx={s_qa.max():,.2f}")
-    return "\n".join(lineas)
-
-def generar_excel_historico_hidrometrico_amb(
-    df_hist_m: pd.DataFrame,
-    df_aforos_m: pd.DataFrame,
-    titulo_est: str,
-    desc_periodo: str,
-) -> bytes:
-    """Genera libro Excel multi-hoja oficial amb con OpenPyXL (sin ceros inventados)."""
-    from openpyxl.utils import get_column_letter
-    wb = openpyxl.Workbook()
-    ws_res = wb.active
-    ws_res.title = "Resumen_Estadistico"
-
-    fill_hdr = PatternFill(start_color="003358", end_color="003358", fill_type="solid")
-    font_hdr = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-    font_title = Font(name="Calibri", size=13, bold=True, color="003358")
-    font_body = Font(name="Calibri", size=10, color="1E293B")
-    thin_side = Side(border_style="thin", color="CBD5E1")
-    border_thin = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
-
-    def _estilizar_hoja(ws, df_in: pd.DataFrame, start_row: int = 1):
-        if df_in is None or df_in.empty:
-            ws.cell(row=start_row, column=1, value="Sin datos en el período seleccionado.").font = font_body
-            return
-        d_clean = df_in.copy()
-        for col in d_clean.columns:
-            if str(d_clean[col].dtype).startswith("datetime64"):
-                d_clean[col] = d_clean[col].astype(str)
-        rows = list(dataframe_to_rows(d_clean, index=False, header=True))
-        for r_idx, row_vals in enumerate(rows, start=start_row):
-            for c_idx, val in enumerate(row_vals, start=1):
-                if pd.isna(val):
-                    val = None
-                cell = ws.cell(row=r_idx, column=c_idx, value=val)
-                cell.border = border_thin
-                if r_idx == start_row:
-                    cell.fill = fill_hdr
-                    cell.font = font_hdr
-                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                else:
-                    cell.font = font_body
-        ws.freeze_panes = ws.cell(row=start_row + 1, column=1)
-        last_col = get_column_letter(max(1, len(d_clean.columns)))
-        ws.auto_filter.ref = f"A{start_row}:{last_col}{start_row + len(d_clean)}"
-        for c_idx, col_name in enumerate(d_clean.columns, start=1):
-            max_len = max([len(str(col_name))] + [len(str(x)) for x in d_clean[col_name].dropna().head(200)])
-            ws.column_dimensions[get_column_letter(c_idx)].width = min(42, max(12, max_len + 3))
-
-    ws_res["A1"] = f"MIMAT-C26 | Archivo Hidrométrico Oficial amb — {titulo_est}"
-    ws_res["A1"].font = font_title
-    ws_res["A2"] = f"Período: {desc_periodo} | Generado: {datetime.now(colombia_tz).strftime('%Y-%m-%d %H:%M COT')}"
-    ws_res["A2"].font = Font(name="Calibri", size=10, italic=True, color="475569")
-    ws_res["A3"] = "Regla de calidad: Valores faltantes permanecen vacíos (NULL); nunca se rellenan con cero."
-    ws_res["A3"].font = Font(name="Calibri", size=10, italic=True, color="0F766E")
-
-    filas_res = []
-    if df_hist_m is not None and not df_hist_m.empty:
-        for est_id, grp in df_hist_m.groupby("id_estacion"):
-            nom = str(grp["estacion_nombre"].dropna().iloc[0]) if grp["estacion_nombre"].notna().any() else est_id
-            s_n = pd.to_numeric(grp["nivel_m"], errors="coerce").dropna()
-            s_q = pd.to_numeric(grp["caudal_ls"], errors="coerce").dropna()
-            filas_res.append({
-                "ID_Estacion": est_id,
-                "Nombre_Estacion": nom,
-                "Fecha_Min": str(grp["fecha"].min()),
-                "Fecha_Max": str(grp["fecha"].max()),
-                "Nivel_Validos": int(len(s_n)),
-                "Nivel_Min_m": round(float(s_n.min()), 3) if not s_n.empty else None,
-                "Nivel_Prom_m": round(float(s_n.mean()), 3) if not s_n.empty else None,
-                "Nivel_P50_m": round(float(s_n.median()), 3) if not s_n.empty else None,
-                "Nivel_Max_m": round(float(s_n.max()), 3) if not s_n.empty else None,
-                "Caudal_Validos": int(len(s_q)),
-                "Caudal_Min_Ls": round(float(s_q.min()), 2) if not s_q.empty else None,
-                "Caudal_P10_Estiaje_Ls": round(float(s_q.quantile(0.10)), 2) if not s_q.empty else None,
-                "Caudal_Prom_Ls": round(float(s_q.mean()), 2) if not s_q.empty else None,
-                "Caudal_P50_Ls": round(float(s_q.median()), 2) if not s_q.empty else None,
-                "Caudal_Max_Ls": round(float(s_q.max()), 2) if not s_q.empty else None,
-                "Caudal_Prom_m3s": round(float(s_q.mean() / 1000.0), 4) if not s_q.empty else None,
-                "Alertas_Calidad_MIRA": int(grp["alerta_calidad"].notna().sum()) if "alerta_calidad" in grp.columns else 0,
-            })
-    _estilizar_hoja(ws_res, pd.DataFrame(filas_res), start_row=5)
-
-    cols_diario = [
-        "fecha", "timestamp", "id_estacion", "estacion_nombre",
-        "lectura_06_m", "lectura_18_m", "nivel_m", "caudal_ls", "caudal_m3s",
-        "alerta_calidad", "fuente_nivel", "fuente_caudal",
-    ]
-    ws_dia = wb.create_sheet("Consolidado_Diario")
-    if df_hist_m is not None and not df_hist_m.empty:
-        df_d_out = df_hist_m[[c for c in cols_diario if c in df_hist_m.columns]].copy()
-        df_d_out["fecha"] = df_d_out["fecha"].astype(str)
-        if "timestamp" in df_d_out.columns:
-            df_d_out["timestamp"] = df_d_out["timestamp"].astype(str)
-        df_d_out = df_d_out.rename(columns={"timestamp": "timestamp_utc"})
-        _estilizar_hoja(ws_dia, df_d_out, start_row=1)
-    else:
-        _estilizar_hoja(ws_dia, pd.DataFrame(), start_row=1)
-
-    ws_mes = wb.create_sheet("Consolidado_Mensual")
-    _estilizar_hoja(ws_mes, _agregar_hidrometria_periodo(df_hist_m, "Mensual"), start_row=1)
-
-    ws_anu = wb.create_sheet("Consolidado_Anual")
-    _estilizar_hoja(ws_anu, _agregar_hidrometria_periodo(df_hist_m, "Anual"), start_row=1)
-
-    if df_aforos_m is not None and not df_aforos_m.empty:
-        ws_af = wb.create_sheet("Aforos_Campo")
-        df_af_out = df_aforos_m.copy()
-        df_af_out["fecha"] = df_af_out["fecha"].astype(str)
-        if "timestamp" in df_af_out.columns:
-            df_af_out["timestamp"] = df_af_out["timestamp"].astype(str)
-        _estilizar_hoja(ws_af, df_af_out, start_row=1)
-
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
-
-def render_modulo_historico_hidrometrico_amb(
-    clave_ui: str,
-    nodo_fijo: str = None,
-    solo_otras_estaciones: bool = False,
-):
-    """Buscador Zero-SQL sobre vistas oficiales de Miras, Caudales y Aforos amb en BigQuery."""
-    import calendar
-    df_cob, err_cob = consultar_cobertura_hidrometrica_amb()
-    if df_cob.empty:
-        st.info(
-            "📚 **Archivo Hidrométrico Oficial amb (Miras, Caudales y Aforos):** "
-            "Las vistas `v_historico_caudales_miras`, `v_historico_aforos_amb` y "
-            "`v_resumen_cobertura_hidrometrica` aún no están disponibles en BigQuery "
-            "o no se pudieron consultar en este momento. La operación en vivo continúa sin interrupciones."
-        )
-        if err_cob:
-            st.caption(f"Detalle técnico BigQuery: `{err_cob}`")
-        if st.button("🔄 Reintentar consulta BigQuery", key=f"{clave_ui}_retry_bq"):
-            consultar_cobertura_hidrometrica_amb.clear()
-            st.rerun()
-        return
-
-    # 1. Selección de estación(es)
-    if nodo_fijo is not None:
-        id_hist_fijo = MAPA_NODO_MIMAT_A_HIST_AMB.get(nodo_fijo, str(nodo_fijo).upper())
-        if id_hist_fijo not in set(df_cob["id_estacion"].astype(str)):
-            st.info(f"ℹ️ No hay serie histórica cargada en el archivo hidrométrico para **{nodo_fijo}** (`{id_hist_fijo}`).")
-            return
-        ids_sel = [id_hist_fijo]
-    else:
-        incluir_principales = st.checkbox(
-            "Incluir también Captaciones activas (Arnania, Carrizal, Golondrinas, Florida) y Majadas para comparar",
-            value=not solo_otras_estaciones,
-            key=f"{clave_ui}_inc_prin",
-        )
-        if solo_otras_estaciones and not incluir_principales:
-            df_opc = df_cob[df_cob["categoria_nodo"] == "CONTROL_O_HISTORICA_AMB"].copy()
-        else:
-            df_opc = df_cob.copy()
-        opciones_ids = sorted(df_opc["id_estacion"].astype(str).tolist())
-        if not opciones_ids:
-            st.info("Sin estaciones disponibles para seleccionar.")
-            return
-        default_sel = ["PUENTE_TONA"] if "PUENTE_TONA" in opciones_ids else [opciones_ids[0]]
-        ids_sel = st.multiselect(
-            "Seleccione estación(es) del archivo histórico amb:",
-            options=opciones_ids,
-            default=default_sel,
-            format_func=lambda eid: f"{ETIQUETAS_HIST_AMB.get(eid, eid)} [{eid}]",
-            key=f"{clave_ui}_estaciones",
-        )
-        if not ids_sel:
-            st.info("Seleccione al menos una estación para explorar su histórico.")
-            return
-
-    # 2. Banner de cobertura real y último día disponible
-    df_cob_sel = df_cob[df_cob["id_estacion"].isin(ids_sel)].copy()
-    f_min_vals = [d for d in df_cob_sel["fecha_min_global"].tolist() if pd.notna(d)]
-    f_max_vals = [d for d in df_cob_sel["fecha_max_global"].tolist() if pd.notna(d)]
-    f_min_g = min(f_min_vals) if f_min_vals else datetime(2004, 1, 1).date()
-    f_max_g = max(f_max_vals) if f_max_vals else datetime.now(colombia_tz).date()
-
-    tot_mira = int(df_cob_sel["mira_registros"].sum())
-    tot_caud = int(df_cob_sel["caudal_registros"].sum())
-    tot_afor = int(df_cob_sel["aforo_registros"].sum())
-    tot_aler = int(df_cob_sel["mira_alertas_calidad"].sum())
-    mira_max_l = [d for d in df_cob_sel["mira_max_fecha"].tolist() if pd.notna(d)]
-    caud_max_l = [d for d in df_cob_sel["caudal_max_fecha"].tolist() if pd.notna(d)]
-    afor_max_l = [d for d in df_cob_sel["aforo_max_fecha"].tolist() if pd.notna(d)]
-    txt_mira_max = str(max(mira_max_l)) if mira_max_l else "Sin datos"
-    txt_caud_max = str(max(caud_max_l)) if caud_max_l else "Sin datos"
-    txt_afor_max = str(max(afor_max_l)) if afor_max_l else "Sin datos"
-
-    titulo_sel = (
-        ETIQUETAS_HIST_AMB.get(ids_sel[0], ids_sel[0])
-        if len(ids_sel) == 1
-        else f"{len(ids_sel)} estaciones seleccionadas"
-    )
-    st.markdown(f"""
-    <div style="background: var(--mimat-card-bg); border: 1px solid rgba(56, 189, 248, 0.35); border-left: 5px solid #00CC96; padding: 12px 16px; border-radius: 10px; margin-bottom: 12px; font-size: 13px; color: var(--mimat-text); line-height: 1.55;">
-        📚 <strong>Cobertura Oficial en BigQuery — {titulo_sel}</strong><br>
-        • <strong>Rango global disponible:</strong> <code>{f_min_g}</code> → <strong>Último día con datos: <code>{f_max_g}</code></strong><br>
-        • <strong>Miras (nivel):</strong> <code>{tot_mira:,}</code> reg. (último: <code>{txt_mira_max}</code>) &nbsp;|&nbsp;
-          <strong>Caudales diarios:</strong> <code>{tot_caud:,}</code> reg. (último: <code>{txt_caud_max}</code>) &nbsp;|&nbsp;
-          <strong>Aforos campo:</strong> <code>{tot_afor:,}</code> reg. (último: <code>{txt_afor_max}</code>)
-        {f"<br>• ⚠️ <em>{tot_aler:,} lectura(s) MIRA con etiqueta <code>alerta_calidad</code> preservadas para auditoría (puede excluirlas abajo).</em>" if tot_aler > 0 else ""}
-    </div>
-    """, unsafe_allow_html=True)
-
-    # 3. Controles Zero-SQL
-    c_mod, c_var = st.columns([2, 1.3])
-    with c_mod:
-        modo_busqueda = st.radio(
-            "Modo de búsqueda (sin SQL):",
-            [
-                "📅 Día Específico",
-                "📆 Mes Específico",
-                "🗓️ Año Completo / Todo el Histórico",
-                "🎛️ Rango Personalizado",
-            ],
-            horizontal=True,
-            index=2 if len(ids_sel) == 1 else 3,
-            key=f"{clave_ui}_modo",
-        )
-    with c_var:
-        var_vista = st.selectbox(
-            "Variable a graficar:",
-            ["Ambos (Nivel Mira + Caudal)", "Nivel / Mira (m)", "Caudal (L/s y m³/s)"],
-            index=0,
-            key=f"{clave_ui}_var",
-        )
-
-    c_opt1, c_opt2 = st.columns(2)
-    with c_opt1:
-        mostrar_aforos = st.checkbox(
-            "🎯 Superponer Aforos de Campo (molinete validado)",
-            value=True,
-            key=f"{clave_ui}_aforos",
-        )
-    with c_opt2:
-        excluir_alertas = st.checkbox(
-            "🛡️ Excluir registros MIRA con alerta_calidad",
-            value=False,
-            key=f"{clave_ui}_excl_alerta",
-        )
-
-    # Determinar ventana de fechas según modo
-    jump_key = f"{clave_ui}_jump_fecha"
-    default_dia = st.session_state.pop(jump_key, None) or f_max_g
-    fecha_obj_dia = None
-    hoy_col_date = datetime.now(colombia_tz).date()
-
-    if modo_busqueda == "📅 Día Específico":
-        fecha_obj_dia = st.date_input(
-            "Seleccione la fecha exacta a consultar:",
-            value=default_dia,
-            min_value=f_min_g,
-            max_value=max(hoy_col_date, f_max_g),
-            key=f"{clave_ui}_dia_inp",
-        )
-        f_ini_q = fecha_obj_dia
-        f_fin_q = fecha_obj_dia
-        desc_periodo = f"Día específico {fecha_obj_dia.strftime('%Y-%m-%d')}"
-    elif modo_busqueda == "📆 Mes Específico":
-        meses_es = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
-        }
-        anios_disp = list(range(f_min_g.year, f_max_g.year + 1))
-        cm1, cm2 = st.columns(2)
-        anio_sel = cm1.selectbox("Año:", anios_disp, index=len(anios_disp) - 1, key=f"{clave_ui}_mes_anio")
-        mes_def = f_max_g.month if anio_sel == f_max_g.year else 1
-        mes_sel = cm2.selectbox(
-            "Mes:",
-            list(meses_es.keys()),
-            index=mes_def - 1,
-            format_func=lambda m: f"{meses_es[m]} {anio_sel}",
-            key=f"{clave_ui}_mes_num",
-        )
-        ult_d_mes = calendar.monthrange(int(anio_sel), int(mes_sel))[1]
-        f_ini_q = datetime(int(anio_sel), int(mes_sel), 1).date()
-        f_fin_q = datetime(int(anio_sel), int(mes_sel), ult_d_mes).date()
-        desc_periodo = f"{meses_es[int(mes_sel)]} {anio_sel} ({f_ini_q} → {f_fin_q})"
-    elif modo_busqueda == "🗓️ Año Completo / Todo el Histórico":
-        anios_opts = ["Todo el histórico disponible"] + [str(a) for a in range(f_max_g.year, f_min_g.year - 1, -1)]
-        sel_anio_opt = st.selectbox("Seleccione año o histórico completo:", anios_opts, index=1 if len(anios_opts) > 1 else 0, key=f"{clave_ui}_anio_opt")
-        if sel_anio_opt == "Todo el histórico disponible":
-            f_ini_q = f_min_g
-            f_fin_q = f_max_g
-            desc_periodo = f"Todo el histórico ({f_ini_q} → {f_fin_q})"
-        else:
-            a_int = int(sel_anio_opt)
-            f_ini_q = datetime(a_int, 1, 1).date()
-            f_fin_q = datetime(a_int, 12, 31).date()
-            desc_periodo = f"Año completo {a_int} ({f_ini_q} → {f_fin_q})"
-    else:
-        default_ini_r = max(f_min_g, f_max_g - timedelta(days=365))
-        cr1, cr2 = st.columns(2)
-        f_ini_q = cr1.date_input("Fecha Inicio:", value=default_ini_r, min_value=f_min_g, max_value=f_max_g, key=f"{clave_ui}_r_ini")
-        f_fin_q = cr2.date_input("Fecha Fin:", value=f_max_g, min_value=f_min_g, max_value=f_max_g, key=f"{clave_ui}_r_fin")
-        if f_ini_q > f_fin_q:
-            f_ini_q, f_fin_q = f_fin_q, f_ini_q
-        desc_periodo = f"Rango personalizado ({f_ini_q} → {f_fin_q})"
-
-    # 4. Consulta BigQuery
-    ids_tuple = tuple(sorted(ids_sel))
-    with st.spinner("Consultando archivo hidrométrico oficial en BigQuery..."):
-        df_hm = consultar_historico_caudales_miras_amb(ids_tuple, str(f_ini_q), str(f_fin_q), excluir_alertas=excluir_alertas)
-        df_af = consultar_aforos_historicos_amb(ids_tuple, str(f_ini_q), str(f_fin_q)) if mostrar_aforos else pd.DataFrame()
-
-    # 5. Aviso inteligente si no hay datos en la fecha buscada
-    if df_hm.empty and df_af.empty:
-        cerc = consultar_fechas_cercanas_hidrometrica_amb(ids_tuple, str(f_ini_q))
-        ult_disp = cerc.get("ultimo_dia_disponible") or f_max_g
-        ant_cerc = cerc.get("anterior_cercano")
-        sig_cerc = cerc.get("siguiente_cercano")
-        st.warning(
-            f"⚠️ No se encontraron registros para **{desc_periodo}** en **{titulo_sel}**.\n\n"
-            f"• **Último día disponible con datos:** `{ult_disp}`\n"
-            f"• **Fecha anterior más cercana:** `{ant_cerc if ant_cerc else 'N/A'}` &nbsp;|&nbsp; "
-            f"**Fecha siguiente más cercana:** `{sig_cerc if sig_cerc else 'N/A'}`"
-        )
-        if modo_busqueda == "📅 Día Específico" and ult_disp is not None:
-            if st.button(f"⚡ Ir al último día disponible ({ult_disp})", key=f"{clave_ui}_btn_jump"):
-                st.session_state[jump_key] = ult_disp
-                st.session_state.pop(f"{clave_ui}_dia_inp", None)
-                st.rerun()
-        return
-
-    # 6. KPIs reales sobre valores válidos (sin ceros inventados)
-    s_niv = pd.to_numeric(df_hm["nivel_m"], errors="coerce").dropna() if ("nivel_m" in df_hm.columns and not df_hm.empty) else pd.Series(dtype=float)
-    s_q = pd.to_numeric(df_hm["caudal_ls"], errors="coerce").dropna() if ("caudal_ls" in df_hm.columns and not df_hm.empty) else pd.Series(dtype=float)
-    n_al_win = int(df_hm["alerta_calidad"].notna().sum()) if ("alerta_calidad" in df_hm.columns and not df_hm.empty) else 0
-
-    k1, k2, k3, k4 = st.columns(4)
-    if not s_niv.empty:
-        k1.metric("📏 Nivel Medio / Mira", f"{s_niv.mean():.3f} m", delta=f"Mín {s_niv.min():.3f} • Máx {s_niv.max():.3f} m", delta_color="off")
-        k2.metric("📐 Nivel Mediana (P50)", f"{s_niv.median():.3f} m", delta=f"{len(s_niv):,} días válidos", delta_color="off")
-    else:
-        k1.metric("📏 Nivel Medio / Mira", "Sin datos")
-        k2.metric("📐 Nivel Mediana (P50)", "Sin datos")
-    if not s_q.empty:
-        k3.metric("💧 Caudal Medio", f"{s_q.mean():,.1f} L/s", delta=f"{s_q.mean()/1000.0:.3f} m³/s • P50: {s_q.median():,.1f} L/s", delta_color="off")
-        k4.metric("🌊 Caudal Máx / Mín", f"{s_q.max():,.1f} L/s", delta=f"Mín {s_q.min():,.1f} L/s • {len(s_q):,} días", delta_color="off")
-    else:
-        k3.metric("💧 Caudal Medio", "Sin datos")
-        k4.metric("🌊 Caudal Máx / Mín", "Sin datos")
-
-    if n_al_win > 0:
-        st.caption(f"⚠️ Esta ventana incluye **{n_al_win:,}** lectura(s) MIRA con etiqueta `alerta_calidad` (no se han rellenado ceros).")
-
-    # 7. Gráfica SCADA Dark (connectgaps=False, tema unificado via mostrar_grafica_plotly)
-    if modo_busqueda != "📅 Día Específico" and (not df_hm.empty or not df_af.empty):
-        fig_h = make_subplots(specs=[[{"secondary_y": True}]]) if (len(ids_sel) == 1 and var_vista == "Ambos (Nivel Mira + Caudal)") else go.Figure()
-        usar_doble_eje = (len(ids_sel) == 1 and var_vista == "Ambos (Nivel Mira + Caudal)")
-
-        if len(ids_sel) == 1:
-            eid = ids_sel[0]
-            if not df_hm.empty:
-                df_ord = df_hm.sort_values("fecha")
-                if var_vista in ("Ambos (Nivel Mira + Caudal)", "Nivel / Mira (m)") and df_ord["nivel_m"].notna().any():
-                    tr_n = go.Scatter(
-                        x=df_ord["fecha"],
-                        y=df_ord["nivel_m"],
-                        mode="lines",
-                        connectgaps=False,
-                        name="Nivel Mira (m)",
-                        line=dict(color="#38BDF8", width=2.1),
-                    )
-                    if usar_doble_eje:
-                        fig_h.add_trace(tr_n, secondary_y=False)
-                    else:
-                        fig_h.add_trace(tr_n)
-                if var_vista in ("Ambos (Nivel Mira + Caudal)", "Caudal (L/s y m³/s)") and df_ord["caudal_ls"].notna().any():
-                    tr_q = go.Scatter(
-                        x=df_ord["fecha"],
-                        y=df_ord["caudal_ls"],
-                        mode="lines",
-                        connectgaps=False,
-                        name="Caudal Diario (L/s)",
-                        line=dict(color="#00CC96", width=2.2),
-                    )
-                    if usar_doble_eje:
-                        fig_h.add_trace(tr_q, secondary_y=True)
-                    else:
-                        fig_h.add_trace(tr_q)
-            if mostrar_aforos and not df_af.empty:
-                if var_vista in ("Ambos (Nivel Mira + Caudal)", "Caudal (L/s y m³/s)") and df_af["caudal_ls"].notna().any():
-                    tr_af = go.Scatter(
-                        x=df_af["fecha"],
-                        y=df_af["caudal_ls"],
-                        mode="markers",
-                        name="Aforos Campo (L/s)",
-                        marker=dict(color="#FFBB00", size=8, symbol="diamond", line=dict(color="#FFFFFF", width=1)),
-                    )
-                    if usar_doble_eje:
-                        fig_h.add_trace(tr_af, secondary_y=True)
-                    else:
-                        fig_h.add_trace(tr_af)
-                elif var_vista == "Nivel / Mira (m)" and df_af["lectura_mira_m"].notna().any():
-                    fig_h.add_trace(go.Scatter(
-                        x=df_af["fecha"],
-                        y=df_af["lectura_mira_m"],
-                        mode="markers",
-                        name="Aforos Mira (m)",
-                        marker=dict(color="#FFBB00", size=8, symbol="diamond", line=dict(color="#FFFFFF", width=1)),
-                    ))
-            if usar_doble_eje:
-                fig_h.update_yaxes(title_text="Nivel / Mira (m)", secondary_y=False)
-                fig_h.update_yaxes(title_text="Caudal (L/s)", secondary_y=True, showgrid=False)
-            else:
-                fig_h.update_yaxes(title_text="Nivel / Mira (m)" if var_vista == "Nivel / Mira (m)" else "Caudal (L/s)")
-        else:
-            paleta = ["#38BDF8", "#00CC96", "#FFBB00", "#FF8000", "#AB63FA", "#FF4B4B", "#64FFDA", "#F472B6"]
-            col_comp = "nivel_m" if var_vista == "Nivel / Mira (m)" else "caudal_ls"
-            lbl_comp = "Nivel / Mira (m)" if col_comp == "nivel_m" else "Caudal (L/s)"
-            if not df_hm.empty and col_comp in df_hm.columns:
-                for i, eid in enumerate(ids_sel):
-                    sub = df_hm[df_hm["id_estacion"] == eid].sort_values("fecha")
-                    if sub[col_comp].notna().any():
-                        fig_h.add_trace(go.Scatter(
-                            x=sub["fecha"],
-                            y=sub[col_comp],
-                            mode="lines",
-                            connectgaps=False,
-                            name=f"{eid} ({lbl_comp})",
-                            line=dict(color=paleta[i % len(paleta)], width=2.0),
-                        ))
-            fig_h.update_yaxes(title_text=lbl_comp)
-
-        fig_h.update_layout(
-            title=f"📈 Histórico Hidrométrico Oficial — {titulo_sel} ({desc_periodo})",
-            xaxis_title="Fecha (COT)",
-            height=380,
-            template=PLOTLY_TEMPLATE_ACTIVO,
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-            margin=dict(t=55, b=20, l=15, r=15),
-        )
-        mostrar_grafica_plotly(fig_h, use_container_width=True)
-
-    # 8. Pestañas de tablas y descargas oficiales
-    t_dia, t_mes, t_anu, t_afo = st.tabs([
-        "📅 Consolidado Diario",
-        "🗓️ Consolidado Mensual",
-        "🏆 Consolidado Anual",
-        f"🎯 Aforos de Campo ({len(df_af)})",
-    ])
-    with t_dia:
-        if not df_hm.empty:
-            cols_show = [c for c in ["fecha", "id_estacion", "estacion_nombre", "lectura_06_m", "lectura_18_m", "nivel_m", "caudal_ls", "caudal_m3s", "alerta_calidad", "fuente_nivel", "fuente_caudal"] if c in df_hm.columns]
-            st.dataframe(df_hm[cols_show].sort_values(["fecha", "id_estacion"], ascending=[False, True]), use_container_width=True, hide_index=True)
-        else:
-            st.info("Sin registros diarios de Mira/Caudal en esta ventana.")
-    with t_mes:
-        df_mes_v = _agregar_hidrometria_periodo(df_hm, "Mensual")
-        if not df_mes_v.empty:
-            st.dataframe(df_mes_v, use_container_width=True, hide_index=True)
-        else:
-            st.info("Sin datos suficientes para consolidado mensual.")
-    with t_anu:
-        df_anu_v = _agregar_hidrometria_periodo(df_hm, "Anual")
-        if not df_anu_v.empty:
-            st.dataframe(df_anu_v, use_container_width=True, hide_index=True)
-        else:
-            st.info("Sin datos suficientes para consolidado anual.")
-    with t_afo:
-        if not df_af.empty:
-            cols_af_show = [c for c in ["fecha", "id_estacion", "estacion_nombre", "lectura_mira_m", "caudal_ls", "caudal_m3s", "velocidad_m_s", "area_m2", "ancho_m", "fuente_archivo"] if c in df_af.columns]
-            st.dataframe(df_af[cols_af_show].sort_values(["fecha", "id_estacion"], ascending=[False, True]), use_container_width=True, hide_index=True)
-        else:
-            st.info("Sin aforos de campo validados en el período seleccionado (o filtro de aforos desactivado).")
-
-    sufijo_arch = "_".join(ids_sel[:2]) + (f"_mas{len(ids_sel)-2}" if len(ids_sel) > 2 else "")
-    marca_t = datetime.now(colombia_tz).strftime("%Y%m%d_%H%M")
-    csv_hm_bytes = (df_hm if not df_hm.empty else df_af).to_csv(index=False).encode("utf-8-sig")
-    txt_resumen = generar_resumen_txt_hidrometrico_amb(df_hm, df_af, titulo_sel, desc_periodo)
-
-    cd1, cd2, cd3 = st.columns(3)
-    with cd1:
-        try:
-            xlsx_hm_bytes = generar_excel_historico_hidrometrico_amb(df_hm, df_af, titulo_sel, desc_periodo)
-            st.download_button(
-                "📊 Descargar Excel Oficial (.xlsx)",
-                xlsx_hm_bytes,
-                f"Historico_Hidrometrico_{sufijo_arch}_{marca_t}.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
-                key=f"{clave_ui}_dl_xlsx",
-            )
-        except Exception:
-            st.download_button(
-                "📊 Descargar CSV (.csv)",
-                csv_hm_bytes,
-                f"Historico_Hidrometrico_{sufijo_arch}_{marca_t}.csv",
-                "text/csv",
-                use_container_width=True,
-                key=f"{clave_ui}_dl_xlsx_fb",
-            )
-    with cd2:
-        st.download_button(
-            "📝 Descargar Datos (.csv UTF-8)",
-            csv_hm_bytes,
-            f"Historico_Hidrometrico_{sufijo_arch}_{marca_t}.csv",
-            "text/csv",
-            use_container_width=True,
-            key=f"{clave_ui}_dl_csv",
-        )
-    with cd3:
-        st.download_button(
-            "📄 Resumen Estadístico (.txt)",
-            txt_resumen.encode("utf-8"),
-            f"Resumen_Hidrometrico_{sufijo_arch}_{marca_t}.txt",
-            "text/plain",
-            use_container_width=True,
-            key=f"{clave_ui}_dl_txt",
-        )
-
-# ------------------------------------------------------------
 # TAB 4: SERIES DE TIEMPO, ROSA DE VIENTOS Y DESCARGAS
 # ------------------------------------------------------------
 with tab_series:
@@ -12246,9 +12412,9 @@ with tab_series:
         cents_txt_s = ", ".join(ETIQUETAS_CORTAS_NODOS.get(c, c.replace("_", " ")) for c in cents_loc_s)
         tiene_hist_amb = seleccion in MAPA_NODO_MIMAT_A_HIST_AMB
         nota_hist_amb = (
-            "• <strong>Archivo Histórico Oficial (2004–2026) disponible abajo:</strong> consulte y descargue las series medidas de <strong>Miras (nivel), Caudales diarios y Aforos de campo</strong> de esta captación directamente en BigQuery.<br>"
+            "• <strong>Archivo Histórico Oficial (2004–2026) disponible abajo:</strong> consulte y descargue las series medidas de <strong>Miras (nivel), Caudales diarios y Aforos de campo</strong> directamente en BigQuery." + (" <em>(Referencia oficial: Estación Río Suratá — Majadas.)</em>" if seleccion == "Captacion_Bosconia" else "") + "<br>"
             if tiene_hist_amb else
-            "• Para consultar las <strong>17 estaciones adicionales de control de caudales e históricas del amb</strong>, abra el módulo <strong>📚 Archivo Hidrométrico & Control de Caudales amb</strong> al final de esta pestaña.<br>"
+            "• Para consultar las <strong>17 estaciones adicionales de control de caudales e históricas del amb</strong> o comparar puntos, abra el módulo <strong>📚 Otras Estaciones (17 Puntos Históricos) y Comparador Multi-Estación</strong> al final de esta pestaña o elija esa 5.ª categoría arriba.<br>"
         )
         st.markdown(f"""
         <div style="background: var(--mimat-card-bg); border: 1px solid rgba(56, 189, 248, 0.35); border-left: 5px solid var(--mimat-accent); padding: 14px 18px; border-radius: 10px; margin-bottom: 14px; font-size: 13.5px; color: var(--mimat-text); line-height: 1.55;">
@@ -12796,8 +12962,8 @@ with tab_series:
                 st.download_button("📝 Google Sheets (CSV)", csv_bytes, f"{seleccion}_{hoy.strftime('%Y%m%d_%H%M')}.csv", "text/csv", use_container_width=True)
                 st.caption("📤 Compatible con Google Sheets")
     st.markdown("---")
-    with st.expander("📚 Archivo Hidrométrico & Control de Caudales amb — Otras Estaciones (17 Puntos Históricos y Comparador Multi-Estación)", expanded=False):
-        render_modulo_historico_hidrometrico_amb(clave_ui="red_otras_amb", nodo_fijo=None, solo_otras_estaciones=True)
+    with st.expander("📚 Otras Estaciones (17 Puntos Históricos) y Comparador Multi-Estación (22 Puntos)", expanded=False):
+        render_panel_archivo_otras_estaciones_y_comparador(clave_base="tab4_otras", incluir_tab_captaciones=False)
 # ------------------------------------------------------------
 # TAB 5: ASISTENTE IA MIMAT-C
 # ------------------------------------------------------------
