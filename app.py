@@ -11441,9 +11441,9 @@ def _validar_fecha_iso_hist_amb(fecha_str: str) -> str:
         return sf
     return ""
 
-@st.cache_data(ttl=1800, show_spinner=False)
-def consultar_cobertura_hidrometrica_amb() -> pd.DataFrame:
-    """Consulta ligera de cobertura y último día disponible por estación (22 estaciones)."""
+@st.cache_data(ttl=600, show_spinner=False)
+def consultar_cobertura_hidrometrica_amb() -> tuple:
+    """Consulta ligera de cobertura y último día disponible por estación (22 estaciones) sin db-dtypes."""
     try:
         q = """
         SELECT
@@ -11465,9 +11465,13 @@ def consultar_cobertura_hidrometrica_amb() -> pd.DataFrame:
             fecha_max_global
         FROM `gen-lang-client-0342049346.amb_hidrologia.v_resumen_cobertura_hidrometrica`
         """
-        df = client.query(q).to_dataframe()
+        rows = [dict(r) for r in client.query(q).result()]
+        df = pd.DataFrame(rows)
         if df.empty:
-            return pd.DataFrame()
+            return pd.DataFrame(), "La vista v_resumen_cobertura_hidrometrica devolvió 0 filas."
+        for c_i in ["mira_registros", "mira_alertas_calidad", "caudal_registros", "aforo_registros"]:
+            if c_i in df.columns:
+                df[c_i] = pd.to_numeric(df[c_i], errors="coerce").fillna(0).astype(int)
         for c_f in [
             "mira_min_fecha", "mira_max_fecha",
             "caudal_min_fecha", "caudal_max_fecha",
@@ -11476,9 +11480,9 @@ def consultar_cobertura_hidrometrica_amb() -> pd.DataFrame:
         ]:
             if c_f in df.columns:
                 df[c_f] = pd.to_datetime(df[c_f], errors="coerce").dt.date
-        return df
-    except Exception:
-        return pd.DataFrame()
+        return df, None
+    except Exception as ex:
+        return pd.DataFrame(), str(ex)
 
 @st.cache_data(ttl=900, show_spinner=False)
 def consultar_historico_caudales_miras_amb(
@@ -11523,7 +11527,8 @@ def consultar_historico_caudales_miras_amb(
     ORDER BY fecha ASC, id_estacion ASC
     """
     try:
-        df = client.query(q).to_dataframe()
+        rows = [dict(r) for r in client.query(q).result()]
+        df = pd.DataFrame(rows)
         if df.empty:
             return pd.DataFrame()
         df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce").dt.date
@@ -11606,7 +11611,8 @@ def consultar_aforos_historicos_amb(ids_estacion: tuple, fecha_ini: str, fecha_f
     ORDER BY fecha ASC, id_estacion ASC
     """
     try:
-        df = client.query(q).to_dataframe()
+        rows = [dict(r) for r in client.query(q).result()]
+        df = pd.DataFrame(rows)
         if df.empty:
             return pd.DataFrame()
         df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce").dt.date
@@ -11837,7 +11843,7 @@ def render_modulo_historico_hidrometrico_amb(
 ):
     """Buscador Zero-SQL sobre vistas oficiales de Miras, Caudales y Aforos amb en BigQuery."""
     import calendar
-    df_cob = consultar_cobertura_hidrometrica_amb()
+    df_cob, err_cob = consultar_cobertura_hidrometrica_amb()
     if df_cob.empty:
         st.info(
             "📚 **Archivo Hidrométrico Oficial amb (Miras, Caudales y Aforos):** "
@@ -11845,6 +11851,11 @@ def render_modulo_historico_hidrometrico_amb(
             "`v_resumen_cobertura_hidrometrica` aún no están disponibles en BigQuery "
             "o no se pudieron consultar en este momento. La operación en vivo continúa sin interrupciones."
         )
+        if err_cob:
+            st.caption(f"Detalle técnico BigQuery: `{err_cob}`")
+        if st.button("🔄 Reintentar consulta BigQuery", key=f"{clave_ui}_retry_bq"):
+            consultar_cobertura_hidrometrica_amb.clear()
+            st.rerun()
         return
 
     # 1. Selección de estación(es)
