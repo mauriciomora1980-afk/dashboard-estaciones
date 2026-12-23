@@ -9708,6 +9708,69 @@ def consultar_aforos_historicos_amb(ids_estacion: tuple, fecha_ini: str, fecha_f
     except Exception:
         return pd.DataFrame()
 
+@st.cache_data(ttl=900, show_spinner=False)
+def consultar_ultimos_registros_hidrometricos_amb(ids_estacion: tuple) -> dict:
+    """Devuelve el último dato real registrado (mira, caudal diario y aforo de campo) sin db-dtypes."""
+    res = {
+        "ult_mira_fecha": None, "ult_mira_m": None, "ult_mira_est": None,
+        "ult_caudal_fecha": None, "ult_caudal_ls": None, "ult_caudal_m3s": None, "ult_caudal_est": None,
+        "ult_aforo_fecha": None, "ult_aforo_ls": None, "ult_aforo_m3s": None, "ult_aforo_mira_m": None, "ult_aforo_est": None,
+    }
+    ids_ok = _validar_ids_hist_amb(ids_estacion)
+    if not ids_ok:
+        return res
+    in_sql = ", ".join(f"'{s}'" for s in ids_ok)
+    q = f"""
+    SELECT 'MIRA' AS tipo, fecha, id_estacion, nivel_m AS v1, CAST(NULL AS FLOAT64) AS v2
+    FROM (
+        SELECT fecha, id_estacion, nivel_m
+        FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_caudales_miras`
+        WHERE id_estacion IN ({in_sql}) AND nivel_m IS NOT NULL
+        ORDER BY fecha DESC
+        LIMIT 1
+    )
+    UNION ALL
+    SELECT 'CAUDAL' AS tipo, fecha, id_estacion, caudal_ls AS v1, caudal_m3s AS v2
+    FROM (
+        SELECT fecha, id_estacion, caudal_ls, caudal_m3s
+        FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_caudales_miras`
+        WHERE id_estacion IN ({in_sql}) AND caudal_ls IS NOT NULL
+        ORDER BY fecha DESC
+        LIMIT 1
+    )
+    UNION ALL
+    SELECT 'AFORO' AS tipo, fecha, id_estacion, caudal_ls AS v1, lectura_mira_m AS v2
+    FROM (
+        SELECT fecha, id_estacion, caudal_ls, lectura_mira_m
+        FROM `gen-lang-client-0342049346.amb_hidrologia.v_historico_aforos_amb`
+        WHERE id_estacion IN ({in_sql}) AND (caudal_ls IS NOT NULL OR lectura_mira_m IS NOT NULL)
+        ORDER BY fecha DESC
+        LIMIT 1
+    )
+    """
+    try:
+        for r_raw in client.query(q).result():
+            r = dict(r_raw)
+            tipo = r.get("tipo")
+            if tipo == "MIRA":
+                res["ult_mira_fecha"] = r.get("fecha")
+                res["ult_mira_m"] = float(r["v1"]) if r.get("v1") is not None else None
+                res["ult_mira_est"] = r.get("id_estacion")
+            elif tipo == "CAUDAL":
+                res["ult_caudal_fecha"] = r.get("fecha")
+                res["ult_caudal_ls"] = float(r["v1"]) if r.get("v1") is not None else None
+                res["ult_caudal_m3s"] = float(r["v2"]) if r.get("v2") is not None else None
+                res["ult_caudal_est"] = r.get("id_estacion")
+            elif tipo == "AFORO":
+                res["ult_aforo_fecha"] = r.get("fecha")
+                res["ult_aforo_ls"] = float(r["v1"]) if r.get("v1") is not None else None
+                res["ult_aforo_m3s"] = (float(r["v1"]) / 1000.0) if r.get("v1") is not None else None
+                res["ult_aforo_mira_m"] = float(r["v2"]) if r.get("v2") is not None else None
+                res["ult_aforo_est"] = r.get("id_estacion")
+    except Exception:
+        pass
+    return res
+
 def _agregar_hidrometria_periodo(df_hist_m: pd.DataFrame, freq: str) -> pd.DataFrame:
     """Agrega datos diarios a Mensual o Anual preservando NULL (sin rellenar con ceros)."""
     if df_hist_m is None or df_hist_m.empty:
@@ -10164,15 +10227,23 @@ def render_modulo_historico_hidrometrico_amb(
     # 5. Aviso inteligente si no hay datos en la fecha buscada
     if df_hm.empty and df_af.empty:
         cerc = consultar_fechas_cercanas_hidrometrica_amb(ids_tuple, str(f_ini_q))
+        ult_reg = consultar_ultimos_registros_hidrometricos_amb(ids_tuple)
         ult_disp = cerc.get("ultimo_dia_disponible") or f_max_g
         ant_cerc = cerc.get("anterior_cercano")
         sig_cerc = cerc.get("siguiente_cercano")
-        st.warning(
-            f"⚠️ No se encontraron registros para **{desc_periodo}** en **{titulo_sel}**.\n\n"
-            f"• **Último día disponible con datos:** `{ult_disp}`\n"
-            f"• **Fecha anterior más cercana:** `{ant_cerc if ant_cerc else 'N/A'}` &nbsp;|&nbsp; "
-            f"**Fecha siguiente más cercana:** `{sig_cerc if sig_cerc else 'N/A'}`"
-        )
+        lineas_ult = [
+            f"• **Por qué aparece vacío:** no existen registros tabulados en BigQuery para **{desc_periodo}** en **{titulo_sel}** (el sistema nunca rellena con cero los datos ausentes).",
+            f"• **Último día disponible con datos:** `{ult_disp}` | **Anterior cercano:** `{ant_cerc if ant_cerc else 'N/A'}` | **Siguiente cercano:** `{sig_cerc if sig_cerc else 'N/A'}`",
+        ]
+        if ult_reg.get("ult_mira_fecha") is not None:
+            lineas_ult.append(f"• **Última lectura de Mira registrada:** **`{ult_reg['ult_mira_m']:.3f} m`** el `{ult_reg['ult_mira_fecha']}` (`{ult_reg['ult_mira_est']}`).")
+        if ult_reg.get("ult_caudal_fecha") is not None:
+            lineas_ult.append(f"• **Último caudal diario registrado:** **`{ult_reg['ult_caudal_ls']:,.1f} L/s`** (`{ult_reg['ult_caudal_m3s']:.3f} m³/s`) el `{ult_reg['ult_caudal_fecha']}` (`{ult_reg['ult_caudal_est']}`).")
+        if ult_reg.get("ult_aforo_fecha") is not None:
+            txt_m_af = f" • Mira `{ult_reg['ult_aforo_mira_m']:.2f} m`" if ult_reg.get("ult_aforo_mira_m") is not None else ""
+            txt_q_af = f"**`{ult_reg['ult_aforo_ls']:,.1f} L/s`** (`{ult_reg['ult_aforo_m3s']:.3f} m³/s`)" if ult_reg.get("ult_aforo_ls") is not None else "sin caudal"
+            lineas_ult.append(f"• **Último aforo de campo registrado (molinete):** {txt_q_af}{txt_m_af} el `{ult_reg['ult_aforo_fecha']}` (`{ult_reg['ult_aforo_est']}`).")
+        st.warning(f"⚠️ No se encontraron registros para **{desc_periodo}** en **{titulo_sel}**.\n\n" + "\n".join(lineas_ult))
         if modo_busqueda == "📅 Día Específico" and ult_disp is not None:
             if st.button(f"⚡ Ir al último día disponible ({ult_disp})", key=f"{clave_ui}_btn_jump"):
                 st.session_state[jump_key] = ult_disp
@@ -10180,24 +10251,84 @@ def render_modulo_historico_hidrometrico_amb(
                 st.rerun()
         return
 
-    # 6. KPIs reales sobre valores válidos (sin ceros inventados)
+    # 6. KPIs reales sobre valores válidos (sin ceros inventados) + diagnóstico inteligente cuando falta una variable
     s_niv = pd.to_numeric(df_hm["nivel_m"], errors="coerce").dropna() if ("nivel_m" in df_hm.columns and not df_hm.empty) else pd.Series(dtype=float)
     s_q = pd.to_numeric(df_hm["caudal_ls"], errors="coerce").dropna() if ("caudal_ls" in df_hm.columns and not df_hm.empty) else pd.Series(dtype=float)
     n_al_win = int(df_hm["alerta_calidad"].notna().sum()) if ("alerta_calidad" in df_hm.columns and not df_hm.empty) else 0
+    ult_reg = consultar_ultimos_registros_hidrometricos_amb(ids_tuple) if (s_niv.empty or s_q.empty) else {}
 
     k1, k2, k3, k4 = st.columns(4)
     if not s_niv.empty:
         k1.metric("📏 Nivel Medio / Mira", f"{s_niv.mean():.3f} m", delta=f"Mín {s_niv.min():.3f} • Máx {s_niv.max():.3f} m", delta_color="off")
         k2.metric("📐 Nivel Mediana (P50)", f"{s_niv.median():.3f} m", delta=f"{len(s_niv):,} días válidos", delta_color="off")
     else:
-        k1.metric("📏 Nivel Medio / Mira", "Sin datos")
-        k2.metric("📐 Nivel Mediana (P50)", "Sin datos")
+        if ult_reg.get("ult_mira_fecha") is not None:
+            d_m = f"Últ. mira: {ult_reg['ult_mira_m']:.2f} m ({ult_reg['ult_mira_fecha']})"
+        else:
+            d_m = "Estación sin serie histórica de mira"
+        k1.metric("📏 Nivel Medio / Mira", "Sin lectura en ventana", delta=d_m, delta_color="off")
+        if ult_reg.get("ult_aforo_mira_m") is not None and ult_reg.get("ult_aforo_fecha") is not None:
+            d_mp = f"Últ. aforo mira: {ult_reg['ult_aforo_mira_m']:.2f} m ({ult_reg['ult_aforo_fecha']})"
+        else:
+            d_mp = "Sin registros de mira"
+        k2.metric("📐 Nivel Mediana (P50)", "—", delta=d_mp, delta_color="off")
     if not s_q.empty:
         k3.metric("💧 Caudal Medio", f"{s_q.mean():,.1f} L/s", delta=f"{s_q.mean()/1000.0:.3f} m³/s • P50: {s_q.median():,.1f} L/s", delta_color="off")
         k4.metric("🌊 Caudal Máx / Mín", f"{s_q.max():,.1f} L/s", delta=f"Mín {s_q.min():,.1f} L/s • {len(s_q):,} días", delta_color="off")
     else:
-        k3.metric("💧 Caudal Medio", "Sin datos")
-        k4.metric("🌊 Caudal Máx / Mín", "Sin datos")
+        if ult_reg.get("ult_caudal_fecha") is not None:
+            d_q = f"Últ. caudal: {ult_reg['ult_caudal_ls']:,.1f} L/s ({ult_reg['ult_caudal_fecha']})"
+        else:
+            d_q = "Estación sin serie diaria de caudal"
+        k3.metric("💧 Caudal Diario", "Sin caudal en ventana", delta=d_q, delta_color="off")
+        if ult_reg.get("ult_aforo_fecha") is not None and ult_reg.get("ult_aforo_ls") is not None:
+            d_af = f"Fecha: {ult_reg['ult_aforo_fecha']}" + (f" • Mira {ult_reg['ult_aforo_mira_m']:.2f} m" if ult_reg.get("ult_aforo_mira_m") is not None else "")
+            k4.metric("🎯 Último Aforo Registrado", f"{ult_reg['ult_aforo_ls']:,.1f} L/s", delta=d_af, delta_color="off")
+        else:
+            k4.metric("🎯 Último Aforo Registrado", "Sin aforos en archivo", delta="Sin mediciones de molinete", delta_color="off")
+
+    if s_niv.empty or s_q.empty:
+        notas_diag = []
+        if s_q.empty:
+            if ult_reg.get("ult_caudal_fecha") is not None:
+                notas_diag.append(
+                    f"• <strong>Caudal diario:</strong> no hay hojas <code>RESUMEN</code> de caudal diario tabuladas para <strong>{desc_periodo}</strong>. "
+                    f"El <strong>último caudal diario registrado</strong> fue <strong><code>{ult_reg['ult_caudal_ls']:,.1f} L/s</code></strong> "
+                    f"(<code>{ult_reg['ult_caudal_m3s']:.3f} m³/s</code>) el <code>{ult_reg['ult_caudal_fecha']}</code> (<code>{ult_reg['ult_caudal_est']}</code>)."
+                )
+            else:
+                notas_diag.append(
+                    f"• <strong>Caudal diario:</strong> las plantillas históricas de <strong>{titulo_sel}</strong> no contienen una serie diaria de caudales (hojas <code>RESUMEN</code>), "
+                    f"por eso MIMAT-C26 no inventa ni rellena con ceros."
+                )
+            if ult_reg.get("ult_aforo_fecha") is not None:
+                txt_qa = f"<strong><code>{ult_reg['ult_aforo_ls']:,.1f} L/s</code></strong> (<code>{ult_reg['ult_aforo_m3s']:.3f} m³/s</code>)" if ult_reg.get("ult_aforo_ls") is not None else "sin valor de caudal"
+                txt_ma = f" • Mira <code>{ult_reg['ult_aforo_mira_m']:.2f} m</code>" if ult_reg.get("ult_aforo_mira_m") is not None else ""
+                notas_diag.append(
+                    f"• <strong>Último aforo puntual de campo (molinete):</strong> {txt_qa}{txt_ma} registrado el <code>{ult_reg['ult_aforo_fecha']}</code> (<code>{ult_reg['ult_aforo_est']}</code>)."
+                )
+            else:
+                notas_diag.append("• <strong>Aforos de campo:</strong> esta estación tampoco registra aforos validados con molinete en el archivo histórico.")
+        if s_niv.empty:
+            if ult_reg.get("ult_mira_fecha") is not None:
+                notas_diag.append(
+                    f"• <strong>Nivel / Mira:</strong> no hay lecturas limnimétricas dentro de <strong>{desc_periodo}</strong>. "
+                    f"La <strong>última lectura de mira registrada</strong> fue <strong><code>{ult_reg['ult_mira_m']:.3f} m</code></strong> "
+                    f"el <code>{ult_reg['ult_mira_fecha']}</code> (<code>{ult_reg['ult_mira_est']}</code>)."
+                )
+            else:
+                notas_diag.append(
+                    f"• <strong>Nivel / Mira:</strong> las plantillas históricas de <strong>{titulo_sel}</strong> no cuentan con serie diaria de lecturas de mira (solo caudales y/o aforos puntuales)."
+                )
+        st.markdown(
+            '<div style="background: rgba(15, 23, 42, 0.90); border: 1px solid rgba(251, 191, 36, 0.35); '
+            'border-left: 5px solid #FBBF24; padding: 12px 16px; border-radius: 10px; margin: 8px 0 12px 0; '
+            'font-size: 13px; color: #E2E8F0; line-height: 1.55;">'
+            f'🧠 <strong>Diagnóstico Inteligente de Cobertura — ¿Por qué no aparecen datos en esta ventana?</strong><br>'
+            + "<br>".join(notas_diag)
+            + '</div>',
+            unsafe_allow_html=True,
+        )
 
     if n_al_win > 0:
         st.caption(f"⚠️ Esta ventana incluye **{n_al_win:,}** lectura(s) MIRA con etiqueta `alerta_calidad` (no se han rellenado ceros).")
