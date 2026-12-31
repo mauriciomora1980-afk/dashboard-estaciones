@@ -11661,13 +11661,180 @@ def consultar_balance_diario_embalse_sequia_amb() -> list:
     except Exception:
         return []
 
+# ------------------------------------------------------------
+# RADAR SATELITAL DE FOCOS DE CALOR NASA FIRMS (VIIRS 375 m)
+# ------------------------------------------------------------
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distancia geodésica aproximada en km entre dos coordenadas WGS84."""
+    import math
+    r_km = 6371.0088
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return 2.0 * r_km * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def _obtener_17_nodos_amb() -> list:
+    """Devuelve las coordenadas oficiales de los 17 nodos amb para cruce con NASA FIRMS."""
+    catalogo_grupos = [
+        ("Hidrológicas", ["Embalse", "Surata"], "#38BDF8"),
+        ("Meteorológicas / Páramos", ["El_Pajal", "Vegas_del_Quemado", "La_Mariana", "Yerbabuena", "Monsalve"], "#00CC96"),
+        ("Captaciones RQ-30", ["Arnania", "Golondrinas", "Carrizal", "Florida_Rio_Frio", "Captacion_Bosconia"], "#FBBF24"),
+        ("Plantas PTAP", ["PTAP_La_Flora", "PTAP_Morrorico", "PTAP_Bosconia", "PTAP_RAD_Angelinos", "PTAP_Floridablanca"], "#A78BFA"),
+    ]
+    nodos = []
+    for grp, ids, col_def in catalogo_grupos:
+        for nid in ids:
+            meta = obtener_metadata_punto_mimat(nid) or {}
+            lat = meta.get("lat")
+            lon = meta.get("lon")
+            if lat is None or lon is None:
+                continue
+            nodos.append({
+                "id": nid,
+                "nombre": nid.replace("_", " "),
+                "nombre_completo": meta.get("nombre_completo", nid.replace("_", " ")),
+                "grupo": grp,
+                "lat": float(lat),
+                "lon": float(lon),
+                "altitud_msnm": meta.get("altitud_msnm"),
+                "cuenca": meta.get("cuenca_principal", ""),
+                "color": col_def,
+            })
+    return nodos
+
+
+def _obtener_nasa_firms_key() -> str:
+    """Lee NASA_FIRMS_MAP_KEY exclusivamente desde st.secrets o variable de entorno."""
+    try:
+        val = st.secrets.get("NASA_FIRMS_MAP_KEY", "")
+        if val and str(val).strip():
+            return str(val).strip()
+    except Exception:
+        pass
+    env_val = os.environ.get("NASA_FIRMS_MAP_KEY", "")
+    return str(env_val).strip() if env_val else ""
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def consultar_focos_nasa_firms_amb(day_range: int = 3, fecha_fin_iso: str = "") -> dict:
+    """
+    Consulta anomalías térmicas activas VIIRS 375 m (Suomi-NPP, NOAA-20, NOAA-21)
+    de NASA FIRMS sobre la envolvente de las cuencas amb (Suratá, Tona, Embalse,
+    Río Frío, Páramos y corredor Angelinos) y calcula distancia Haversine a los 17 nodos.
+    """
+    import csv
+    import io
+
+    api_key = _obtener_nasa_firms_key()
+    if not api_key:
+        return {"configurada": False, "focos": [], "fuentes_ok": [], "error": None}
+
+    bbox = "-73.35,6.90,-72.75,7.60"
+    dias = max(1, min(5, int(day_range or 3)))
+    sources = ("VIIRS_SNPP_NRT", "VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT")
+    nodos_amb = _obtener_17_nodos_amb()
+    vistos = set()
+    focos = []
+    fuentes_ok = []
+    errores = []
+
+    for src in sources:
+        if fecha_fin_iso:
+            url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key}/{src}/{bbox}/{dias}/{fecha_fin_iso}"
+        else:
+            url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key}/{src}/{bbox}/{dias}"
+        try:
+            resp = requests.get(url, timeout=12)
+            if resp.status_code != 200:
+                errores.append(f"{src}: HTTP {resp.status_code}")
+                continue
+            txt = (resp.text or "").strip()
+            if not txt or "Invalid MAP_KEY" in txt:
+                if "Invalid MAP_KEY" in txt:
+                    return {
+                        "configurada": True,
+                        "focos": [],
+                        "fuentes_ok": [],
+                        "error": "La clave NASA_FIRMS_MAP_KEY fue rechazada por NASA FIRMS (verifique st.secrets).",
+                    }
+                continue
+            fuentes_ok.append(src)
+            reader = csv.DictReader(io.StringIO(txt))
+            for row in reader:
+                try:
+                    lat_f = float(row.get("latitude", ""))
+                    lon_f = float(row.get("longitude", ""))
+                except (TypeError, ValueError):
+                    continue
+                acq_d = str(row.get("acq_date", "") or "").strip()
+                acq_t = str(row.get("acq_time", "") or "").strip().zfill(4)
+                clave_dup = (round(lat_f, 3), round(lon_f, 3), acq_d, acq_t)
+                if clave_dup in vistos:
+                    continue
+                vistos.add(clave_dup)
+
+                fecha_cot = f"{acq_d} {acq_t[:2]}:{acq_t[2:]} UTC"
+                try:
+                    dt_utc = datetime.strptime(f"{acq_d} {acq_t}", "%Y-%m-%d %H%M").replace(tzinfo=timezone("UTC"))
+                    fecha_cot = dt_utc.astimezone(colombia_tz).strftime("%Y-%m-%d %H:%M COT")
+                except Exception:
+                    pass
+
+                try:
+                    frp = float(row.get("frp")) if row.get("frp") not in (None, "") else None
+                except (TypeError, ValueError):
+                    frp = None
+                try:
+                    br_t = float(row.get("bright_ti4")) if row.get("bright_ti4") not in (None, "") else None
+                except (TypeError, ValueError):
+                    br_t = None
+
+                dist_min = None
+                nodo_cerc = "N/D"
+                grupo_cerc = "N/D"
+                for nd in nodos_amb:
+                    dk = _haversine_km(lat_f, lon_f, nd["lat"], nd["lon"])
+                    if dist_min is None or dk < dist_min:
+                        dist_min = dk
+                        nodo_cerc = nd["nombre"]
+                        grupo_cerc = nd["grupo"]
+
+                conf_raw = str(row.get("confidence", "") or "").strip().lower()
+                conf_lbl = {"h": "Alta", "n": "Nominal", "l": "Baja"}.get(conf_raw, conf_raw.upper() or "N/D")
+                focos.append({
+                    "fecha_cot": fecha_cot,
+                    "acq_date": acq_d,
+                    "satelite": str(row.get("satellite", "") or src).strip(),
+                    "fuente": src,
+                    "lat": lat_f,
+                    "lon": lon_f,
+                    "frp_mw": round(frp, 2) if frp is not None else None,
+                    "temp_brillo_k": round(br_t, 1) if br_t is not None else None,
+                    "confianza": conf_lbl,
+                    "dia_noche": "Día" if str(row.get("daynight", "")).upper() == "D" else "Noche",
+                    "dist_km": round(dist_min, 2) if dist_min is not None else None,
+                    "nodo_cercano": nodo_cerc,
+                    "grupo_nodo": grupo_cerc,
+                })
+        except Exception:
+            errores.append(f"{src}: error de conexión")
+
+    focos.sort(key=lambda f: (f["dist_km"] if f["dist_km"] is not None else 9999.0))
+    err_msg = None
+    if not fuentes_ok and errores:
+        err_msg = "No se pudo consultar NASA FIRMS en este momento (" + "; ".join(errores) + ")."
+    return {"configurada": True, "focos": focos, "fuentes_ok": fuentes_ok, "error": err_msg}
+
+
 def render_centro_comando_sequia_fase1(
     cota_embalse_act: float,
     hidro_embalse_act: dict,
     q_entrada_ia_ls: float,
     q_crc_actual_ls: float,
 ):
-    """Renderiza las 5 sub-pestañas calibradas de las Fases 1 y 1.5 contra la sequía."""
+    """Renderiza las 6 sub-pestañas calibradas de las Fases 1 y 1.5 contra la sequía + Radar NASA FIRMS."""
     st.markdown("---")
     st.markdown("## 🛡️ Centro de Comando Sequía — Fases 1 y 1.5 (Incendios, Afluentes Embalse, Recesión, Termómetro & Apoyo CRC)")
     st.caption(
@@ -11695,8 +11862,9 @@ def render_centro_comando_sequia_fase1(
 
     mes_hoy = datetime.now(colombia_tz).month
 
-    t_inc, t_tona, t_mail, t_term, t_crc = st.tabs([
+    t_inc, t_firms, t_tona, t_mail, t_term, t_crc = st.tabs([
         "🔥 Riesgo Incendio & Días Secos",
+        "🛰️ Radar Incendios NASA FIRMS",
         "🏞️ Afluentes Embalse (Sistema Tona) & Captaciones",
         "📉 Recesión Maillet (5 Captaciones)",
         "🌡️ Termómetro de Sequía (5 Captaciones + Tona)",
@@ -11783,7 +11951,189 @@ def render_centro_comando_sequia_fase1(
             "sobre los últimos 7 días válidos. Nunca se rellenan valores faltantes con cero."
         )
 
-    # --- SUB-PESTAÑA 2: AFLUENTES EMBALSE (SISTEMA TONA) & CAPTACIONES RQ-30 ---
+    # --- SUB-PESTAÑA 2: RADAR SATELITAL DE INCENDIOS NASA FIRMS (VIIRS 375 m) ---
+    with t_firms:
+        st.markdown("#### 🛰️ Vigilancia Satelital de Focos de Calor — NASA FIRMS (`VIIRS 375 m`: Suomi-NPP • NOAA-20 • NOAA-21)")
+        cf1, cf2, cf3 = st.columns([2.0, 1.1, 1.2])
+        modo_firms = cf1.radio(
+            "Modo de consulta satelital:",
+            options=["🛰️ Tiempo Real (Últimos días)", "🔎 Auditoría por Fecha (ej. 24-Dic Angelinos)"],
+            horizontal=True,
+            key="seq_f1_firms_modo",
+        )
+        dias_firms = cf2.selectbox(
+            "Ventana (días):",
+            options=[1, 3, 5],
+            index=1,
+            key="seq_f1_firms_dias",
+        )
+        radio_vig_km = cf3.slider(
+            "Radio vigilancia red amb (km):",
+            min_value=2, max_value=15, value=5, step=1,
+            key="seq_f1_firms_radio",
+        )
+        fecha_firms_iso = ""
+        if modo_firms.startswith("🔎"):
+            fecha_firms_sel = st.date_input(
+                "Fecha final de auditoría (UTC/COT):",
+                value=datetime(2026, 12, 24).date(),
+                max_value=datetime.now(colombia_tz).date(),
+                key="seq_f1_firms_fecha",
+            )
+            fecha_firms_iso = fecha_firms_sel.isoformat()
+
+        with st.spinner("Consultando constelación NASA FIRMS VIIRS sobre las cuencas amb..."):
+            res_firms = consultar_focos_nasa_firms_amb(day_range=int(dias_firms), fecha_fin_iso=fecha_firms_iso)
+
+        nodos_amb_17 = _obtener_17_nodos_amb()
+        focos_det = res_firms.get("focos", [])
+        if not res_firms.get("configurada"):
+            st.warning(
+                "🔑 **Radar NASA FIRMS listo para activarse.** Configure su clave gratuita en "
+                "**Streamlit Cloud → Manage app → Settings → Secrets** con la línea:\n\n"
+                "```toml\nNASA_FIRMS_MAP_KEY = \"TU_CLAVE_AQUI\"\n```\n"
+                "Mientras tanto, el mapa inferior muestra los **17 nodos oficiales del amb** bajo vigilancia."
+            )
+        elif res_firms.get("error"):
+            st.warning(f"⚠️ {res_firms['error']}")
+        else:
+            focos_cerc = [f for f in focos_det if f["dist_km"] is not None and f["dist_km"] <= float(radio_vig_km)]
+            focos_crit = [f for f in focos_det if f["dist_km"] is not None and f["dist_km"] < 3.0]
+            dist_min_f = focos_det[0]["dist_km"] if focos_det else None
+            nodo_min_f = focos_det[0]["nodo_cercano"] if focos_det else "—"
+            frps_val = [f["frp_mw"] for f in focos_det if f["frp_mw"] is not None]
+            max_frp = max(frps_val) if frps_val else None
+
+            if focos_crit:
+                cls_f, bcn_f, tit_f = "card-scada-red", "beacon-red", f"ALERTA CRÍTICA: {len(focos_crit)} foco(s) a < 3 km de infraestructura amb"
+            elif focos_cerc:
+                cls_f, bcn_f, tit_f = "card-scada-orange", "beacon-orange", f"VIGILANCIA ACTIVA: {len(focos_cerc)} foco(s) dentro de {radio_vig_km} km"
+            else:
+                cls_f, bcn_f, tit_f = "card-scada-green", "beacon-green", f"SIN FOCOS CERCANOS (≤ {radio_vig_km} km) en la ventana consultada"
+
+            fuentes_txt_f = ", ".join(res_firms.get("fuentes_ok", [])) or "VIIRS"
+            ventana_txt_f = f"{dias_firms} día(s) hasta {fecha_firms_iso}" if fecha_firms_iso else f"últimos {dias_firms} día(s)"
+            st.markdown(
+                f'<div class="{cls_f}" style="padding:12px 16px; margin-bottom:12px;">'
+                f'<span class="{bcn_f}" style="margin-right:8px; vertical-align:middle;"></span>'
+                f'<strong style="font-size:14px;">{tit_f}</strong> '
+                f'<span style="color:#CBD5E1; font-size:12px;">— Ventana: {ventana_txt_f} • Satélites: <code>{fuentes_txt_f}</code></span>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+            kf1, kf2, kf3, kf4 = st.columns(4)
+            kf1.metric("🛰️ Focos en Cuenca", f"{len(focos_det)}", delta="Envolvente amb", delta_color="off")
+            kf2.metric(f"🎯 Focos ≤ {radio_vig_km} km", f"{len(focos_cerc)}", delta=f"Críticos <3 km: {len(focos_crit)}", delta_color="off")
+            kf3.metric("📍 Foco Más Cercano", f"{dist_min_f:.2f} km" if dist_min_f is not None else "Sin focos", delta=f"Nodo: {nodo_min_f}", delta_color="off")
+            kf4.metric("🔥 Máx. Potencia FRP", f"{max_frp:.1f} MW" if max_frp is not None else "N/D", delta="VIIRS 375 m", delta_color="off")
+
+        # Mapa interactivo Plotly SCADA Dark con los 17 nodos amb + focos NASA FIRMS
+        fig_firms = go.Figure()
+        usar_scattermap = hasattr(go, "Scattermap")
+        TraceMap = go.Scattermap if usar_scattermap else go.Scattermapbox
+
+        for grp_nom in ("Hidrológicas", "Meteorológicas / Páramos", "Captaciones RQ-30", "Plantas PTAP"):
+            sub_nd = [n for n in nodos_amb_17 if n["grupo"] == grp_nom]
+            if not sub_nd:
+                continue
+            fig_firms.add_trace(TraceMap(
+                lat=[n["lat"] for n in sub_nd],
+                lon=[n["lon"] for n in sub_nd],
+                mode="markers+text",
+                name=f"amb: {grp_nom}",
+                text=[n["nombre"] for n in sub_nd],
+                textposition="top center",
+                textfont=dict(size=10, color="#E2E8F0"),
+                marker=dict(size=10, color=sub_nd[0]["color"]),
+                hovertemplate=(
+                    "<b>%{customdata[0]}</b><br>"
+                    "Grupo: %{customdata[1]}<br>"
+                    "Altitud: %{customdata[2]} msnm<br>"
+                    "Cuenca: %{customdata[3]}<extra></extra>"
+                ),
+                customdata=[
+                    [n["nombre_completo"], n["grupo"], f"{n['altitud_msnm']:,.1f}" if n["altitud_msnm"] is not None else "N/D", n["cuenca"]]
+                    for n in sub_nd
+                ],
+            ))
+
+        if focos_det:
+            sizes_f = [min(24, max(9, 8 + (f["frp_mw"] or 2.0) * 0.6)) for f in focos_det]
+            colors_f = [
+                "#FF2E2E" if (f["dist_km"] is not None and f["dist_km"] < 3.0)
+                else ("#FB923C" if (f["dist_km"] is not None and f["dist_km"] <= float(radio_vig_km)) else "#FACC15")
+                for f in focos_det
+            ]
+            fig_firms.add_trace(TraceMap(
+                lat=[f["lat"] for f in focos_det],
+                lon=[f["lon"] for f in focos_det],
+                mode="markers",
+                name="🔥 Focos NASA FIRMS",
+                marker=dict(size=sizes_f, color=colors_f, opacity=0.92),
+                hovertemplate=(
+                    "<b>🔥 Foco Satelital NASA FIRMS</b><br>"
+                    "Fecha: %{customdata[0]}<br>"
+                    "Satélite: %{customdata[1]} (%{customdata[2]})<br>"
+                    "Distancia a <b>%{customdata[3]}</b>: <b>%{customdata[4]} km</b><br>"
+                    "FRP: %{customdata[5]} MW • Confianza: %{customdata[6]}<extra></extra>"
+                ),
+                customdata=[
+                    [
+                        f["fecha_cot"], f["satelite"], f["dia_noche"],
+                        f["nodo_cercano"],
+                        f"{f['dist_km']:.2f}" if f["dist_km"] is not None else "N/D",
+                        f"{f['frp_mw']:.1f}" if f["frp_mw"] is not None else "N/D",
+                        f["confianza"],
+                    ]
+                    for f in focos_det
+                ],
+            ))
+
+        map_cfg = dict(
+            style="carto-darkmatter",
+            center=dict(lat=7.19, lon=-73.02),
+            zoom=9.5,
+        )
+        layout_kw = dict(
+            title="🛰️ Mapa Satelital de Calor NASA FIRMS (VIIRS 375 m) & 17 Nodos Oficiales amb",
+            height=470,
+            margin=dict(l=0, r=0, t=42, b=0),
+            template=PLOTLY_TEMPLATE_ACTIVO,
+            legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
+        )
+        if usar_scattermap:
+            layout_kw["map"] = map_cfg
+        else:
+            layout_kw["mapbox"] = map_cfg
+        fig_firms.update_layout(**layout_kw)
+        mostrar_grafica_plotly(fig_firms, use_container_width=True)
+
+        if focos_det:
+            df_firms = pd.DataFrame([
+                {
+                    "Fecha (COT)": f["fecha_cot"],
+                    "Distancia (km)": f["dist_km"],
+                    "Nodo amb más cercano": f["nodo_cercano"],
+                    "Grupo": f["grupo_nodo"],
+                    "FRP (MW)": f["frp_mw"],
+                    "Confianza": f["confianza"],
+                    "Turno": f["dia_noche"],
+                    "Satélite": f["satelite"],
+                    "Lat": round(f["lat"], 5),
+                    "Lon": round(f["lon"], 5),
+                }
+                for f in focos_det
+            ])
+            st.dataframe(df_firms, use_container_width=True, hide_index=True)
+
+        st.caption(
+            "Nota técnica: los satélites polares VIIRS (Suomi-NPP, NOAA-20, NOAA-21) barren Colombia aproximadamente entre "
+            "01:00–02:30 y 13:00–14:30 COT. Incendios pequeños, bajo nubosidad o controlados entre pasadas pueden no aparecer en satélite; "
+            "por ello se recomienda complementar esta vigilancia con el registro manual en terreno (riesgo post-incendio de ceniza/turbiedad)."
+        )
+
+    # --- SUB-PESTAÑA 3: AFLUENTES EMBALSE (SISTEMA TONA) & CAPTACIONES RQ-30 ---
     with t_tona:
         st.markdown("#### A. Salud Consolidada del Sistema Tona (Afluentes al Embalse Tona)")
         st.caption(
