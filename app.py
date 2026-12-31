@@ -11417,6 +11417,473 @@ with tab_situacion:
     else:
         st.warning("⚠️ Sin datos recientes para esta estación.")
 # ------------------------------------------------------------
+# MÓDULO SEQUÍA — FASE 1 (INTEGRACIÓN CON modulo_sequia_fase1.py)
+# ------------------------------------------------------------
+try:
+    from modulo_sequia_fase1 import (
+        PERCENTILES_MENSUALES_MAJADAS,
+        PARAMETROS_RECESION_MAJADAS,
+        EPISODIOS_EL_NINO_MAJADAS,
+        proyectar_recesion_maillet,
+        evaluar_termometro_sequia,
+        calcular_riesgo_incendio_y_racha_seca,
+        calcular_apoyo_crc_bosconia,
+    )
+    MODULO_SEQUIA_FASE1_OK = True
+except Exception as _ex_seq_imp:
+    MODULO_SEQUIA_FASE1_OK = False
+
+ORDEN_PUNTOS_INCENDIO_SEQUIA = [
+    ("PTAP_RAD_Angelinos", "PTAP RAD Angelinos (Corredor 24-Dic)"),
+    ("Yerbabuena", "Yerbabuena (Páramo Tona • 3,400 m)"),
+    ("Monsalve", "Monsalve (Páramo Suratá • 3,340 m)"),
+    ("La_Mariana", "La Mariana (Río Frío • 2,436 m)"),
+    ("Vegas_del_Quemado", "Vegas del Quemado (Arnania • 1,759 m)"),
+    ("El_Pajal", "El Pajal (Golondrinas • 2,163 m)"),
+]
+
+def _consultar_open_meteo_diario_30d(lat: float, lon: float) -> list:
+    """Obtiene hasta 30 días recientes diarios de Open-Meteo (sin rellenar None con 0)."""
+    try:
+        url = (
+            "https://api.open-meteo.com/v1/forecast"
+            f"?latitude={lat}&longitude={lon}"
+            "&daily=precipitation_sum,temperature_2m_max,relative_humidity_2m_min,wind_speed_10m_max"
+            "&past_days=30&forecast_days=1&timezone=America/Bogota"
+        )
+        resp = requests.get(url, timeout=8)
+        if resp.status_code != 200:
+            return []
+        d = resp.json().get("daily", {})
+        times = d.get("time", []) or []
+        precs = d.get("precipitation_sum", []) or []
+        tmaxs = d.get("temperature_2m_max", []) or []
+        hrmins = d.get("relative_humidity_2m_min", []) or []
+        vmaxs = d.get("wind_speed_10m_max", []) or []
+        hoy_str = datetime.now(colombia_tz).strftime("%Y-%m-%d")
+        regs = []
+        for idx, f_str in enumerate(times):
+            if str(f_str) > hoy_str:
+                continue
+            p_v = precs[idx] if idx < len(precs) else None
+            t_v = tmaxs[idx] if idx < len(tmaxs) else None
+            h_v = hrmins[idx] if idx < len(hrmins) else None
+            w_v = vmaxs[idx] if idx < len(vmaxs) else None
+            regs.append({
+                "fecha": str(f_str),
+                "lluvia_mm": float(p_v) if p_v is not None else None,
+                "hr_min_pct": float(h_v) if h_v is not None else None,
+                "temp_max_c": float(t_v) if t_v is not None else None,
+                "viento_max_kmh": float(w_v) if w_v is not None else None,
+            })
+        return regs
+    except Exception:
+        return []
+
+@st.cache_data(ttl=900, show_spinner=False)
+def consultar_meteo_diaria_30d_sequia_amb() -> dict:
+    """
+    Compila los últimos 30 días diarios por estación para el módulo de Sequía Fase 1.
+    Usa BigQuery con client.query().result() (sin db-dtypes) y aplica respaldo
+    satelital Open-Meteo para PTAP_RAD_Angelinos y estaciones con < 5 días recientes válidos.
+    """
+    estaciones_bq = ("Yerbabuena", "Monsalve", "La_Mariana", "Vegas_del_Quemado", "El_Pajal")
+    por_est = {e: [] for e in estaciones_bq}
+    try:
+        in_sql = ", ".join(f"'{e}'" for e in estaciones_bq)
+        q = f"""
+        WITH base AS (
+            SELECT
+                id_estacion,
+                DATE(SAFE_CAST(timestamp AS TIMESTAMP), 'America/Bogota') AS fecha_col,
+                SAFE_CAST(timestamp AS TIMESTAMP) AS ts,
+                SAFE_CAST(precipitacion AS FLOAT64) AS precip,
+                SAFE_CAST(temperatura AS FLOAT64) AS temp,
+                SAFE_CAST(humedad AS FLOAT64) AS hum,
+                SAFE_CAST(velocidad_viento AS FLOAT64) AS viento_ms,
+                LAG(SAFE_CAST(temperatura AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) AS prev_t,
+                LAG(SAFE_CAST(humedad AS FLOAT64)) OVER (PARTITION BY id_estacion ORDER BY SAFE_CAST(timestamp AS TIMESTAMP)) AS prev_h
+            FROM `gen-lang-client-0342049346.amb_hidrologia.telemetria_estaciones`
+            WHERE id_estacion IN ({in_sql})
+              AND SAFE_CAST(timestamp AS TIMESTAMP) >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 32 DAY)
+        ),
+        limpia AS (
+            SELECT
+                id_estacion,
+                fecha_col,
+                CASE
+                    WHEN precip IS NULL OR precip < 0 OR precip > 95 THEN NULL
+                    WHEN prev_t IS NOT NULL AND prev_h IS NOT NULL
+                         AND ABS(IFNULL(temp, 0) - prev_t) < 0.0001
+                         AND ABS(IFNULL(hum, 0) - prev_h) < 0.0001
+                         AND precip > 0
+                    THEN NULL
+                    ELSE precip
+                END AS precip_ok,
+                CASE WHEN hum IS NOT NULL AND hum > 1.0 AND hum <= 100.0 THEN hum ELSE NULL END AS hum_ok,
+                CASE WHEN hum IS NOT NULL AND hum > 1.0 AND temp IS NOT NULL AND temp > -5 AND temp < 45 THEN temp ELSE NULL END AS temp_ok,
+                CASE WHEN hum IS NOT NULL AND hum > 1.0 AND viento_ms IS NOT NULL AND viento_ms >= 0 AND viento_ms < 50 THEN viento_ms * 3.6 ELSE NULL END AS viento_kmh_ok
+            FROM base
+        )
+        SELECT
+            id_estacion,
+            fecha_col,
+            CASE WHEN COUNT(precip_ok) > 0 THEN ROUND(SUM(precip_ok), 2) ELSE NULL END AS lluvia_mm,
+            ROUND(MIN(hum_ok), 1) AS hr_min_pct,
+            ROUND(MAX(temp_ok), 1) AS temp_max_c,
+            ROUND(MAX(viento_kmh_ok), 1) AS viento_max_kmh
+        FROM limpia
+        WHERE fecha_col >= DATE_SUB(CURRENT_DATE('America/Bogota'), INTERVAL 30 DAY)
+        GROUP BY id_estacion, fecha_col
+        ORDER BY id_estacion, fecha_col
+        """
+        for r_raw in client.query(q).result():
+            r = dict(r_raw)
+            eid = r.get("id_estacion")
+            if eid in por_est and r.get("fecha_col") is not None:
+                por_est[eid].append({
+                    "fecha": str(r["fecha_col"]),
+                    "lluvia_mm": float(r["lluvia_mm"]) if r.get("lluvia_mm") is not None else None,
+                    "hr_min_pct": float(r["hr_min_pct"]) if r.get("hr_min_pct") is not None else None,
+                    "temp_max_c": float(r["temp_max_c"]) if r.get("temp_max_c") is not None else None,
+                    "viento_max_kmh": float(r["viento_max_kmh"]) if r.get("viento_max_kmh") is not None else None,
+                })
+    except Exception:
+        pass
+
+    salida = {}
+    hace_7d = (datetime.now(colombia_tz).date() - timedelta(days=7)).isoformat()
+    for est_id, _ in ORDEN_PUNTOS_INCENDIO_SEQUIA:
+        meta = obtener_metadata_punto_mimat(est_id)
+        lat = meta.get("lat")
+        lon = meta.get("lon")
+        if est_id == "PTAP_RAD_Angelinos":
+            regs_sat = _consultar_open_meteo_diario_30d(lat, lon) if (lat and lon) else []
+            salida[est_id] = {
+                "registros": regs_sat,
+                "fuente": "Satélite Open-Meteo (Corredor Angelinos)" if regs_sat else "Sin datos satelitales",
+            }
+            continue
+        regs_bq = por_est.get(est_id, [])
+        dias_rec_val = sum(
+            1 for r in regs_bq
+            if r["fecha"] >= hace_7d and (r["lluvia_mm"] is not None or r["hr_min_pct"] is not None or r["temp_max_c"] is not None)
+        )
+        if dias_rec_val >= 5:
+            salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery"}
+        elif lat and lon:
+            regs_sat = _consultar_open_meteo_diario_30d(lat, lon)
+            if regs_sat:
+                salida[est_id] = {"registros": regs_sat, "fuente": "Respaldo Satelital Open-Meteo"}
+            else:
+                salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery (parcial)"}
+        else:
+            salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery (parcial)"}
+    return salida
+
+def render_centro_comando_sequia_fase1(
+    cota_embalse_act: float,
+    hidro_embalse_act: dict,
+    q_entrada_ia_ls: float,
+    q_crc_actual_ls: float,
+):
+    """Renderiza las 4 herramientas calibradas de la Fase 1 contra la sequía."""
+    st.markdown("---")
+    st.markdown("## 🛡️ Centro de Comando Sequía — Fase 1 (Incendios, Recesión, Termómetro & Apoyo CRC)")
+    st.caption(
+        "Módulos calibrados con 17 años de serie diaria oficial de MAJADAS (2010–2026, 6,178 días • R² mediano = 0.94) "
+        "y monitoreo diario en vivo de BigQuery + respaldo satelital Open-Meteo (sin rellenar ausentes con cero)."
+    )
+    if not MODULO_SEQUIA_FASE1_OK:
+        st.warning(
+            "⚠️ No se encontró `modulo_sequia_fase1.py` en la raíz del repositorio. "
+            "Verifique que el archivo esté desplegado junto a `app.py`."
+        )
+        return
+
+    # Datos vivos de Majadas (reutiliza función cacheada oficial FEWS/IDEAM)
+    try:
+        info_maj_seq = sincronizar_fews_ideam_surata_bigquery()
+        q_maj_vivo = float(info_maj_seq.get("caudal_ls") or 0.0)
+        q_maj_vivo = q_maj_vivo if q_maj_vivo > 0 else None
+    except Exception:
+        q_maj_vivo = None
+
+    with st.spinner("Consultando telemetría diaria 30d para sequía e incendios..."):
+        meteo_30d = consultar_meteo_diaria_30d_sequia_amb()
+
+    t_inc, t_mail, t_term, t_crc = st.tabs([
+        "🔥 Riesgo Incendio & Días Secos",
+        "📉 Recesión Estiaje Maillet (7d•15d•30d)",
+        "🌡️ Termómetro de Sequía (Majadas)",
+        "🚰 Calculadora Apoyo CRC Bosconia",
+    ])
+
+    mapa_clase_card = {
+        "red": "card-scada-red",
+        "orange": "card-scada-orange",
+        "yellow": "card-scada-yellow",
+        "green": "card-scada-green",
+        "gray": "card-scada-gray",
+    }
+    mapa_beacon = {
+        "red": "beacon-red",
+        "orange": "beacon-orange",
+        "yellow": "beacon-yellow",
+        "green": "beacon-green",
+        "gray": "beacon-gray",
+    }
+    orden_sev = {"SIN_DATOS": 0, "BAJO": 1, "MODERADO": 2, "ALTO": 3, "EXTREMO": 4}
+
+    # --- SUB-PESTAÑA 1: RIESGO DE INCENDIO Y RACHA SECA ---
+    with t_inc:
+        resultados_inc = []
+        peor = ("BAJO", "green", "")
+        for est_id, etq_est in ORDEN_PUNTOS_INCENDIO_SEQUIA:
+            bloque = meteo_30d.get(est_id, {"registros": [], "fuente": "Sin datos"})
+            res_i = calcular_riesgo_incendio_y_racha_seca(bloque["registros"], umbral_lluvia_seca_mm=1.0)
+            resultados_inc.append((est_id, etq_est, bloque["fuente"], res_i))
+            if orden_sev.get(res_i["nivel_riesgo"], 0) > orden_sev.get(peor[0], 0):
+                peor = (res_i["nivel_riesgo"], res_i["color_semaforo"], etq_est)
+
+        if any(r[3]["nivel_riesgo"] != "SIN_DATOS" for r in resultados_inc):
+            card_b = mapa_clase_card.get(peor[1], "card-scada-gray")
+            beac_b = mapa_beacon.get(peor[1], "beacon-gray")
+            st.markdown(
+                f'<div class="{card_b}" style="padding:12px 16px; margin-bottom:12px;">'
+                f'<span class="{beac_b}" style="margin-right:8px; vertical-align:middle;"></span>'
+                f'<strong style="font-size:14px;">ESTADO MÁXIMO DE RIESGO EN RED: {peor[0]}</strong> '
+                f'<span style="color:#CBD5E1; font-size:12.5px;">— Nodo crítico: <strong>{peor[2] or "Red estable"}</strong> '
+                f'• Seguimiento preventivo prioritario tras evento del 24-Dic-2026 cerca de Angelinos.</span>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+        for row_ini in range(0, len(resultados_inc), 3):
+            cols_inc = st.columns(3)
+            for idx_c, (est_id, etq_est, fuente_txt, res_i) in enumerate(resultados_inc[row_ini:row_ini + 3]):
+                col_c = cols_inc[idx_c]
+                col_sem = res_i["color_semaforo"]
+                card_cls = mapa_clase_card.get(col_sem, "card-scada-gray")
+                beac_cls = mapa_beacon.get(col_sem, "beacon-gray")
+                idx_txt = f"{res_i['indice_incendio_0_100']:.1f}/100" if res_i["indice_incendio_0_100"] is not None else "N/D"
+                ds_txt = f"{res_i['dias_secos_consecutivos']} días" if res_i["dias_secos_consecutivos"] is not None else "N/D"
+                l7_txt = f"{res_i['lluvia_acum_7d_mm']:.1f} mm" if res_i["lluvia_acum_7d_mm"] is not None else "N/D"
+                l30_txt = f"{res_i['lluvia_acum_30d_mm']:.1f} mm" if res_i["lluvia_acum_30d_mm"] is not None else "N/D"
+                hr_txt = f"{res_i['hr_min_pct']:.0f}%" if res_i["hr_min_pct"] is not None else "N/D"
+                tm_txt = f"{res_i['temp_max_c']:.1f}°C" if res_i["temp_max_c"] is not None else "N/D"
+                vm_txt = f"{res_i['viento_max_kmh']:.1f} km/h" if res_i["viento_max_kmh"] is not None else "N/D"
+                fact_html = "<br>• ".join(res_i["factores_activos"]) if res_i["factores_activos"] else "Sin factores críticos activos."
+                with col_c:
+                    st.markdown(
+                        f'<div class="{card_cls}" style="padding:13px 15px; min-height:225px;">'
+                        f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
+                        f'<strong style="font-size:13px; color:#F8FAFC;">{etq_est}</strong>'
+                        f'<span class="{beac_cls}"></span>'
+                        f'</div>'
+                        f'<div style="font-size:11px; color:#94A3B8; margin-top:2px;">Fuente: {fuente_txt}</div>'
+                        f'<div style="font-size:20px; font-weight:900; color:#F8FAFC; margin:6px 0 4px 0;">{res_i["nivel_riesgo"]} '
+                        f'<span style="font-size:13px; font-weight:700; color:#7DD3FC;">({idx_txt})</span></div>'
+                        f'<div style="font-size:12px; color:#E2E8F0; line-height:1.5;">'
+                        f'☀️ <strong>Racha seca:</strong> <code>{ds_txt}</code> (&lt;1 mm)<br>'
+                        f'🌧️ <strong>Lluvia:</strong> 7d <code>{l7_txt}</code> | 30d <code>{l30_txt}</code><br>'
+                        f'💨 <strong>7d:</strong> HR mín <code>{hr_txt}</code> • T máx <code>{tm_txt}</code> • V <code>{vm_txt}</code>'
+                        f'</div>'
+                        f'<div style="font-size:11px; color:#CBD5E1; margin-top:6px; border-top:1px solid rgba(148,163,184,0.22); padding-top:5px;">'
+                        f'• {fact_html}'
+                        f'</div></div>',
+                        unsafe_allow_html=True,
+                    )
+        st.caption(
+            "Nota metodológica: índice orientativo (0–100) ponderado por racha seca (30%), HR mínima (25%), T máxima (25%) y viento máximo (20%) "
+            "sobre los últimos 7 días válidos. Nunca se rellenan valores faltantes con cero."
+        )
+
+    # --- SUB-PESTAÑA 2: CURVA DE RECESIÓN DE MAILLET ---
+    with t_mail:
+        cm1, cm2, cm3 = st.columns(3)
+        q_mail_default = round(q_maj_vivo, 1) if q_maj_vivo else 2300.0
+        q_mail_in = cm1.number_input(
+            "Caudal actual Río Suratá — Majadas (L/s):",
+            min_value=100.0, max_value=50000.0, value=float(q_mail_default), step=50.0,
+            key="seq_f1_mail_q0",
+            help="Precargado con el último caudal vivo FEWS/IDEAM en Majadas. Puede ajustarlo para simular escenarios.",
+        )
+        umbral_mail = cm2.slider(
+            "Umbral de apoyo CRC (L/s):",
+            min_value=900, max_value=2500, value=1250, step=25,
+            key="seq_f1_mail_umb",
+            help="Caudal de referencia en Majadas por debajo del cual se requiere apoyo desde la válvula CRC Bosconia.",
+        )
+        horiz_mail = cm3.slider(
+            "Horizonte de proyección (días):",
+            min_value=7, max_value=45, value=30, step=1,
+            key="seq_f1_mail_hor",
+        )
+        res_mail = proyectar_recesion_maillet(
+            q_actual_ls=q_mail_in,
+            dias_horizonte=horiz_mail,
+            umbral_apoyo_ls=float(umbral_mail),
+        )
+        km1, km2, km3, km4 = st.columns(4)
+        km1.metric("📅 Proyección Día 7", f"{res_mail['q_7d_tipico_ls']:,.1f} L/s", delta=f"Severo: {res_mail['q_7d_severo_ls']:,.1f} L/s", delta_color="off")
+        km2.metric("📅 Proyección Día 15", f"{res_mail['q_15d_tipico_ls']:,.1f} L/s", delta=f"Severo: {res_mail['q_15d_severo_ls']:,.1f} L/s", delta_color="off")
+        km3.metric("📅 Proyección Día 30", f"{res_mail['q_30d_tipico_ls']:,.1f} L/s", delta=f"Severo: {res_mail['q_30d_severo_ls']:,.1f} L/s", delta_color="off")
+        cruce_s = res_mail["dia_cruce_umbral_severo"]
+        cruce_t = res_mail["dia_cruce_umbral_tipico"]
+        if q_mail_in <= umbral_mail:
+            km4.metric("🚨 Cruce de Umbral", "Ya debajo", delta=f"Umbral: {umbral_mail:,.0f} L/s", delta_color="off")
+        elif cruce_s is not None or cruce_t is not None:
+            txt_c_pri = f"Día {cruce_s}" if cruce_s is not None else f"Día {cruce_t}"
+            txt_c_det = f"Típico: {'Día ' + str(cruce_t) if cruce_t else '>' + str(horiz_mail) + 'd'} • Severo: {'Día ' + str(cruce_s) if cruce_s else '>' + str(horiz_mail) + 'd'}"
+            km4.metric("🚨 Cruce de Umbral", txt_c_pri, delta=txt_c_det, delta_color="off")
+        else:
+            km4.metric("✅ Cruce de Umbral", f"> {horiz_mail} días", delta=f"Umbral: {umbral_mail:,.0f} L/s", delta_color="off")
+
+        df_mail = pd.DataFrame(res_mail["serie_diaria"])
+        fig_mail = go.Figure()
+        fig_mail.add_trace(go.Scatter(
+            x=df_mail["dia"], y=df_mail["q_tipico_ls"], mode="lines+markers",
+            name=f"Estiaje Típico (α={res_mail['alpha_tipico']:.4f} d⁻¹)",
+            line=dict(color="#38BDF8", width=2.8),
+        ))
+        fig_mail.add_trace(go.Scatter(
+            x=df_mail["dia"], y=df_mail["q_severo_ls"], mode="lines+markers",
+            name=f"Estiaje Severo P85 (α={res_mail['alpha_severo']:.4f} d⁻¹)",
+            line=dict(color="#FB923C", width=2.6, dash="dash"),
+            fill="tonexty", fillcolor="rgba(251, 146, 60, 0.14)",
+        ))
+        fig_mail.add_hline(y=umbral_mail, line_dash="dot", line_color="#FF4B4B", annotation_text=f"Umbral apoyo CRC: {umbral_mail:,.0f} L/s")
+        fig_mail.add_hline(y=PARAMETROS_RECESION_MAJADAS["q_base_min_ls"], line_dash="dashdot", line_color="#94A3B8", annotation_text=f"Piso físico El Niño 2024: {PARAMETROS_RECESION_MAJADAS['q_base_min_ls']:,.1f} L/s")
+        fig_mail.update_layout(
+            title="📉 Curva de Recesión de Estiaje de Maillet — Río Suratá (Majadas, sin lluvia)",
+            xaxis_title="Días hacia adelante sin lluvia efectiva",
+            yaxis_title="Caudal Proyectado (L/s)",
+            height=350,
+            template=PLOTLY_TEMPLATE_ACTIVO,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        )
+        mostrar_grafica_plotly(fig_mail, use_container_width=True)
+        st.caption(res_mail["nota_tecnica"])
+
+    # --- SUB-PESTAÑA 3: TERMÓMETRO DE SEVERIDAD DE SEQUÍA ---
+    with t_term:
+        mes_hoy = datetime.now(colombia_tz).month
+        lluvias_par = []
+        for est_par in ("Yerbabuena", "Monsalve", "La_Mariana"):
+            bl_p = meteo_30d.get(est_par, {"registros": []})
+            ri_p = calcular_riesgo_incendio_y_racha_seca(bl_p["registros"])
+            if ri_p.get("lluvia_acum_30d_mm") is not None:
+                lluvias_par.append(ri_p["lluvia_acum_30d_mm"])
+        lluvia_30d_par = round(sum(lluvias_par) / len(lluvias_par), 1) if lluvias_par else None
+
+        res_term = evaluar_termometro_sequia(
+            q_actual_ls=q_maj_vivo,
+            mes=mes_hoy,
+            lluvia_30d_mm=lluvia_30d_par,
+        )
+        card_t = mapa_clase_card.get(res_term["color_semaforo"], "card-scada-gray")
+        beac_t = mapa_beacon.get(res_term["color_semaforo"], "beacon-gray")
+        en15 = EPISODIOS_EL_NINO_MAJADAS["2015-2016"]
+        en23 = EPISODIOS_EL_NINO_MAJADAS["2023-2024"]
+        pct_txt = f"P{res_term['percentil_aprox']:.1f}" if res_term["percentil_aprox"] is not None else "N/D"
+        def_txt = f"{res_term['deficit_vs_p50_pct']:+.1f}%" if res_term["deficit_vs_p50_pct"] is not None else "N/D"
+        st.markdown(
+            f'<div class="{card_t}" style="padding:14px 18px; margin-bottom:12px;">'
+            f'<div style="display:flex; align-items:center; gap:10px;">'
+            f'<span class="{beac_t}"></span>'
+            f'<strong style="font-size:18px; color:#F8FAFC;">TERMÓMETRO DE SEQUÍA: {res_term["nivel"]} ({pct_txt})</strong>'
+            f'</div>'
+            f'<div style="font-size:13px; color:#E2E8F0; margin-top:6px; line-height:1.55;">'
+            f'{res_term["texto_diagnostico"]}<br>'
+            f'• <strong>Déficit vs. Mediana histórica (P50):</strong> <code>{def_txt}</code> &nbsp;|&nbsp; '
+            f'<strong>Mín. El Niño 2015–2016:</strong> <code>{en15["min_ls"]:,.2f} L/s</code> ({en15["fecha_min"]}) &nbsp;|&nbsp; '
+            f'<strong>Mín. El Niño 2023–2024:</strong> <code>{en23["min_ls"]:,.2f} L/s</code> ({en23["fecha_min"]})'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+
+        meses_num = list(range(1, 13))
+        meses_lbl = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+        p10_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p10_ls"] for m in meses_num]
+        p25_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p25_ls"] for m in meses_num]
+        p50_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p50_ls"] for m in meses_num]
+        p75_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p75_ls"] for m in meses_num]
+        p90_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p90_ls"] for m in meses_num]
+        fig_term = go.Figure()
+        fig_term.add_trace(go.Scatter(x=meses_lbl, y=p90_l, mode="lines", name="P90 (Alto)", line=dict(color="rgba(56,189,248,0.45)", width=1)))
+        fig_term.add_trace(go.Scatter(x=meses_lbl, y=p75_l, mode="lines", name="P75", line=dict(color="#38BDF8", width=1.2), fill="tonexty", fillcolor="rgba(56,189,248,0.10)"))
+        fig_term.add_trace(go.Scatter(x=meses_lbl, y=p50_l, mode="lines+markers", name="P50 (Mediana Normal)", line=dict(color="#00CC96", width=2.8)))
+        fig_term.add_trace(go.Scatter(x=meses_lbl, y=p25_l, mode="lines", name="P25 (Bajo)", line=dict(color="#FFBB00", width=1.6, dash="dot")))
+        fig_term.add_trace(go.Scatter(x=meses_lbl, y=p10_l, mode="lines", name="P10 (Sequía Extrema)", line=dict(color="#FF4B4B", width=2.0, dash="dash"), fill="tonexty", fillcolor="rgba(255,75,75,0.12)"))
+        if q_maj_vivo is not None:
+            fig_term.add_trace(go.Scatter(
+                x=[meses_lbl[mes_hoy - 1]], y=[q_maj_vivo], mode="markers+text",
+                name=f"Majadas Hoy ({q_maj_vivo:,.0f} L/s)",
+                text=[f"Hoy: {q_maj_vivo:,.0f}"], textposition="top center",
+                marker=dict(size=14, color="#FFFFFF", symbol="diamond", line=dict(color="#FF4B4B", width=2.5)),
+            ))
+        fig_term.update_layout(
+            title="🌡️ Banda Mensual de Percentiles Históricos — MAJADAS (2010–2026) vs. Caudal Actual",
+            xaxis_title="Mes calendario",
+            yaxis_title="Caudal diario (L/s)",
+            height=360,
+            template=PLOTLY_TEMPLATE_ACTIVO,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        )
+        mostrar_grafica_plotly(fig_term, use_container_width=True)
+
+    # --- SUB-PESTAÑA 4: CALCULADORA DE APOYO OPERATIVO CRC BOSCONIA ---
+    with t_crc:
+        cc1, cc2, cc3 = st.columns(3)
+        q_crc_maj_def = round(q_maj_vivo, 1) if q_maj_vivo else 2300.0
+        q_maj_calc = cc1.number_input(
+            "Oferta Río Suratá — Majadas (L/s):",
+            min_value=0.0, max_value=50000.0, value=float(q_crc_maj_def), step=50.0,
+            key="seq_f1_crc_maj",
+        )
+        dem_calc = cc2.slider(
+            "Demanda PTAP Bosconia (L/s):",
+            min_value=700, max_value=1500, value=1050, step=25,
+            key="seq_f1_crc_dem",
+        )
+        rem_calc = cc3.slider(
+            "Caudal remanente mínimo aguas abajo (L/s):",
+            min_value=0, max_value=600, value=200, step=25,
+            key="seq_f1_crc_rem",
+        )
+        desc_rec_crc = st.checkbox(
+            f"Descontar recarga actual IA del Embalse (~{q_entrada_ia_ls:,.0f} L/s)",
+            value=True,
+            key="seq_f1_crc_rec",
+        )
+        vol_util_act_m3 = float(hidro_embalse_act.get("volumen_util_hm3", VOLUMEN_UTIL_MAX_HM3)) * 1_000_000.0
+        m3_cm_act = float(hidro_embalse_act.get("m3_por_cm", 4620.0) or 4620.0)
+        res_crc = calcular_apoyo_crc_bosconia(
+            q_majadas_ls=q_maj_calc,
+            demanda_bosconia_ls=float(dem_calc),
+            q_remanente_min_ls=float(rem_calc),
+            vol_util_m3=vol_util_act_m3,
+            m3_por_cm=m3_cm_act,
+            q_entrada_embalse_ls=float(q_entrada_ia_ls) if desc_rec_crc else 0.0,
+            q_filtraciones_ls=51.0,
+        )
+        kc1, kc2, kc3, kc4 = st.columns(4)
+        kc1.metric("📌 Estado Operativo", res_crc["estado"].replace("_", " "), delta=f"Req. río: {res_crc['q_requerido_rio_ls']:,.0f} L/s", delta_color="off")
+        kc2.metric("🚰 Apoyo CRC Sugerido", f"{res_crc['apoyo_crc_recomendado_ls']:,.1f} L/s", delta=f"ET_FIT401 real: {q_crc_actual_ls:.1f} L/s", delta_color="off")
+        dc_txt = f"{res_crc['descenso_cm_dia']:+.3f} cm/día" if res_crc["descenso_cm_dia"] is not None else "N/D"
+        kc3.metric("📏 Variación Vaso Embalse", dc_txt, delta=f"Cota: {cota_embalse_act:.2f} msnm", delta_color="off")
+        aut_txt = f"{res_crc['dias_autonomia_estimados']:,.1f} días" if res_crc["dias_autonomia_estimados"] is not None else "Sostenible / Recarga"
+        kc4.metric("⏳ Autonomía con Apoyo", aut_txt, delta=f"Vol. útil: {vol_util_act_m3/1e6:.3f} hm³", delta_color="off")
+
+        if res_crc["estado"] == "AUTOSUFICIENTE_SURATA":
+            st.success(f"✅ {res_crc['resumen_operativo']}")
+        elif res_crc["estado"] == "APOYO_CRC_MODERADO":
+            st.warning(f"⚠️ {res_crc['resumen_operativo']}")
+        else:
+            st.error(f"🚨 {res_crc['resumen_operativo']}")
+
+# ------------------------------------------------------------
 # TAB 2: GESTIÓN EMBALSE & SEQUÍA 2026
 # ------------------------------------------------------------
 with tab_embalse_2026:
@@ -11558,6 +12025,12 @@ with tab_embalse_2026:
         fig_curva.add_hline(y=NIVEL_REBOSE_EMBALSE, line_dash="dash", line_color="red", annotation_text="Rebose Morning Glory: 885.75 msnm")
         fig_curva.update_layout(title="Curva Cota vs. Volumen 2026 (Simulador Acoplado a Recarga IA)", xaxis_title="Volumen (hm³)", yaxis_title="Cota (msnm)", height=430, template=PLOTLY_TEMPLATE_ACTIVO)
         mostrar_grafica_plotly(fig_curva, use_container_width=True)
+    render_centro_comando_sequia_fase1(
+        cota_embalse_act=cota_segura,
+        hidro_embalse_act=hidro_act_sim,
+        q_entrada_ia_ls=q_entrada_ia_ls,
+        q_crc_actual_ls=q_crc_telemetria_ls,
+    )
 # ------------------------------------------------------------
 # TAB 3: RADAR SATELITAL & PRONÓSTICOS (72H • 7D • 15D • 30D)
 # ------------------------------------------------------------
