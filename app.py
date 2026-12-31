@@ -11424,10 +11424,19 @@ try:
         PERCENTILES_MENSUALES_MAJADAS,
         PARAMETROS_RECESION_MAJADAS,
         EPISODIOS_EL_NINO_MAJADAS,
+        PERCENTILES_MENSUALES_CAPTACIONES,
+        PARAMETROS_RECESION_CAPTACIONES,
+        EPISODIOS_EL_NINO_CAPTACIONES,
+        PERCENTILES_MENSUALES_SISTEMA_TONA,
+        CATALOGO_CAPTACIONES_SEQUIA,
+        SISTEMA_TONA_IDS,
+        CENTINELAS_SISTEMA_TONA,
         proyectar_recesion_maillet,
         evaluar_termometro_sequia,
         calcular_riesgo_incendio_y_racha_seca,
         calcular_apoyo_crc_bosconia,
+        evaluar_alerta_captacion_con_centinela,
+        evaluar_salud_afluentes_embalse_tona,
     )
     MODULO_SEQUIA_FASE1_OK = True
 except Exception as _ex_seq_imp:
@@ -11581,18 +11590,57 @@ def consultar_meteo_diaria_30d_sequia_amb() -> dict:
             salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery (parcial)"}
     return salida
 
+@st.cache_data(ttl=900, show_spinner=False)
+def consultar_balance_diario_embalse_sequia_amb() -> list:
+    """
+    Consulta el histórico diario automático acumulado en BigQuery desde el inicio
+    de operación (v_balance_hidrico_embalse, 2026-01-01 a hoy) usando
+    client.query().result() sin db-dtypes.
+    """
+    try:
+        q = """
+        SELECT
+            DATE(timestamp, 'America/Bogota') AS fecha,
+            ROUND(AVG(cota_calibrada_msnm), 3) AS cota_prom_msnm,
+            ROUND(AVG(volumen_util_hm3), 4) AS vol_util_hm3,
+            ROUND(AVG(q_entrada_embalse_ls), 1) AS q_entrada_prom_ls,
+            ROUND(AVG(q_crc_bosconia_ls), 1) AS q_crc_prom_ls,
+            ROUND(AVG(q_rebose_morning_glory_ls), 1) AS q_rebose_prom_ls,
+            COUNT(*) AS n_reg
+        FROM `gen-lang-client-0342049346.amb_hidrologia.v_balance_hidrico_embalse`
+        WHERE DATE(timestamp, 'America/Bogota') >= DATE('2026-01-01')
+        GROUP BY fecha
+        ORDER BY fecha
+        """
+        filas = []
+        for r_raw in client.query(q).result():
+            r = dict(r_raw)
+            if r.get("fecha") is not None:
+                filas.append({
+                    "fecha": str(r["fecha"]),
+                    "cota_prom_msnm": float(r["cota_prom_msnm"]) if r.get("cota_prom_msnm") is not None else None,
+                    "vol_util_hm3": float(r["vol_util_hm3"]) if r.get("vol_util_hm3") is not None else None,
+                    "q_entrada_prom_ls": float(r["q_entrada_prom_ls"]) if r.get("q_entrada_prom_ls") is not None else None,
+                    "q_crc_prom_ls": float(r["q_crc_prom_ls"]) if r.get("q_crc_prom_ls") is not None else None,
+                    "q_rebose_prom_ls": float(r["q_rebose_prom_ls"]) if r.get("q_rebose_prom_ls") is not None else None,
+                    "n_reg": int(r["n_reg"]) if r.get("n_reg") is not None else 0,
+                })
+        return filas
+    except Exception:
+        return []
+
 def render_centro_comando_sequia_fase1(
     cota_embalse_act: float,
     hidro_embalse_act: dict,
     q_entrada_ia_ls: float,
     q_crc_actual_ls: float,
 ):
-    """Renderiza las 4 herramientas calibradas de la Fase 1 contra la sequía."""
+    """Renderiza las 5 sub-pestañas calibradas de las Fases 1 y 1.5 contra la sequía."""
     st.markdown("---")
-    st.markdown("## 🛡️ Centro de Comando Sequía — Fase 1 (Incendios, Recesión, Termómetro & Apoyo CRC)")
+    st.markdown("## 🛡️ Centro de Comando Sequía — Fases 1 y 1.5 (Incendios, Afluentes Embalse, Recesión, Termómetro & Apoyo CRC)")
     st.caption(
-        "Módulos calibrados con 17 años de serie diaria oficial de MAJADAS (2010–2026, 6,178 días • R² mediano = 0.94) "
-        "y monitoreo diario en vivo de BigQuery + respaldo satelital Open-Meteo (sin rellenar ausentes con cero)."
+        "Módulos calibrados sobre las 5 captaciones oficiales (MAJADAS 2010–2026; ARNANIA, GOLONDRINAS, CARRIZAL, FLORIDA y Sistema Tona 2013–2026 • 37/37 pruebas PASS), "
+        "empalmados con la telemetría diaria 30d + histórico automático v_balance_hidrico_embalse en BigQuery y respaldo satelital Open-Meteo (sin rellenar ausentes con cero)."
     )
     if not MODULO_SEQUIA_FASE1_OK:
         st.warning(
@@ -11609,13 +11657,17 @@ def render_centro_comando_sequia_fase1(
     except Exception:
         q_maj_vivo = None
 
-    with st.spinner("Consultando telemetría diaria 30d para sequía e incendios..."):
+    with st.spinner("Consultando telemetría diaria 30d e histórico automático del Embalse..."):
         meteo_30d = consultar_meteo_diaria_30d_sequia_amb()
+        bal_hist_emb = consultar_balance_diario_embalse_sequia_amb()
 
-    t_inc, t_mail, t_term, t_crc = st.tabs([
+    mes_hoy = datetime.now(colombia_tz).month
+
+    t_inc, t_tona, t_mail, t_term, t_crc = st.tabs([
         "🔥 Riesgo Incendio & Días Secos",
-        "📉 Recesión Estiaje Maillet (7d•15d•30d)",
-        "🌡️ Termómetro de Sequía (Majadas)",
+        "🏞️ Afluentes Embalse (Sistema Tona) & Captaciones",
+        "📉 Recesión Maillet (5 Captaciones)",
+        "🌡️ Termómetro de Sequía (5 Captaciones + Tona)",
         "🚰 Calculadora Apoyo CRC Bosconia",
     ])
 
@@ -11699,21 +11751,267 @@ def render_centro_comando_sequia_fase1(
             "sobre los últimos 7 días válidos. Nunca se rellenan valores faltantes con cero."
         )
 
-    # --- SUB-PESTAÑA 2: CURVA DE RECESIÓN DE MAILLET ---
+    # --- SUB-PESTAÑA 2: AFLUENTES EMBALSE (SISTEMA TONA) & CAPTACIONES RQ-30 ---
+    with t_tona:
+        st.markdown("#### A. Salud Consolidada del Sistema Tona (Afluentes al Embalse Tona)")
+        st.caption(
+            "ARNANIA (Vegas del Quemado) + GOLONDRINAS (El Pajal) + CARRIZAL (Yerbabuena) aportan remanentes al Embalse Tona. "
+            "FLORIDA (Río Frío → PTAP Floridablanca) es cuenca independiente y MAJADAS es receptora de apoyo vía CRC Bosconia."
+        )
+        with st.expander("🧪 Simular caudales manuales del Sistema Tona (mientras se conectan RQ-30)", expanded=False):
+            sim_tona_on = st.checkbox(
+                "Activar caudales manuales/operativos para evaluar la suma conjunta del Sistema Tona",
+                value=False,
+                key="seq_f1_tona_sim_on",
+            )
+            cs1, cs2, cs3 = st.columns(3)
+            q_sim_arn = cs1.number_input(
+                "ARNANIA manual (L/s):",
+                min_value=1.0, max_value=20000.0,
+                value=float(CATALOGO_CAPTACIONES_SEQUIA["ARNANIA"]["ultimo_caudal_ls"]),
+                step=10.0, key="seq_f1_tona_q_arn",
+            )
+            q_sim_gol = cs2.number_input(
+                "GOLONDRINAS manual (L/s):",
+                min_value=1.0, max_value=25000.0,
+                value=float(CATALOGO_CAPTACIONES_SEQUIA["GOLONDRINAS"]["ultimo_caudal_ls"]),
+                step=10.0, key="seq_f1_tona_q_gol",
+            )
+            q_sim_car = cs3.number_input(
+                "CARRIZAL manual (L/s):",
+                min_value=1.0, max_value=35000.0,
+                value=float(CATALOGO_CAPTACIONES_SEQUIA["CARRIZAL"]["ultimo_caudal_ls"]),
+                step=10.0, key="seq_f1_tona_q_car",
+            )
+            st.caption(
+                "Precargados con el último caudal histórico oficial (2026-11-30). "
+                "Mientras el interruptor esté apagado, no se envían caudales ficticios al evaluador (RQ-30 pendiente)."
+            )
+
+        regs_cent_tona = {
+            cent_n: meteo_30d.get(cent_n, {"registros": []})["registros"]
+            for cent_n in CENTINELAS_SISTEMA_TONA.values()
+        }
+        caudales_tona_in = (
+            {"ARNANIA": q_sim_arn, "GOLONDRINAS": q_sim_gol, "CARRIZAL": q_sim_car}
+            if sim_tona_on else None
+        )
+        salud_tona = evaluar_salud_afluentes_embalse_tona(
+            registros_centinelas=regs_cent_tona,
+            q_entrada_embalse_ls=q_entrada_ia_ls,
+            caudales_captaciones_ls=caudales_tona_in,
+            mes=mes_hoy,
+        )
+        card_st = mapa_clase_card.get(salud_tona["color_semaforo"], "card-scada-gray")
+        beac_st = mapa_beacon.get(salud_tona["color_semaforo"], "beacon-gray")
+        suma_st_txt = (
+            f"{salud_tona['suma_captaciones_sistema_tona_ls']:,.2f} L/s ({salud_tona['nivel_sistema_tona'] or 'SIN CLAS.'})"
+            if salud_tona["suma_captaciones_sistema_tona_ls"] is not None
+            else "Pendiente RQ-30 (no se rellena con 0)"
+        )
+        motivos_html = " • ".join(salud_tona["motivos_estado"]) if salud_tona["motivos_estado"] else "Sin alertas activas."
+        st.markdown(
+            f'<div class="{card_st}" style="padding:14px 18px; margin-bottom:12px;">'
+            f'<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">'
+            f'<div style="display:flex; align-items:center; gap:9px;">'
+            f'<span class="{beac_st}"></span>'
+            f'<strong style="font-size:16px; color:#F8FAFC;">SALUD AFLUENTES EMBALSE TONA: {salud_tona["estado"].replace("_", " ")}</strong>'
+            f'</div>'
+            f'<span style="font-size:12px; color:#7DD3FC;">Centinelas válidas: <strong>{len(salud_tona["centinelas_disponibles"])}/3</strong></span>'
+            f'</div>'
+            f'<div style="font-size:12.5px; color:#E2E8F0; margin-top:7px; line-height:1.55;">'
+            f'• <strong>Recarga viva IA (dV/dt):</strong> <code>{q_entrada_ia_ls:,.1f} L/s</code> ({salud_tona["recarga_estado"]}) &nbsp;|&nbsp; '
+            f'<strong>Suma Sistema Tona:</strong> <code>{suma_st_txt}</code><br>'
+            f'• <strong>Motivos:</strong> {motivos_html}<br>'
+            f'• <strong>Recomendación:</strong> {salud_tona["recomendacion_operativa"]}'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+        if salud_tona["limitaciones"]:
+            st.caption("ℹ️ Limitaciones transparentes: " + " | ".join(salud_tona["limitaciones"]))
+
+        # --- Empalme con histórico automático v_balance_hidrico_embalse (BigQuery 2026) ---
+        st.markdown("#### B. Empalme con Histórico Automático del Embalse (`v_balance_hidrico_embalse` • 2026)")
+        if bal_hist_emb:
+            df_bh = pd.DataFrame(bal_hist_emb)
+            q_ent_ser = pd.to_numeric(df_bh["q_entrada_prom_ls"], errors="coerce").dropna()
+            cota_ser = pd.to_numeric(df_bh["cota_prom_msnm"], errors="coerce").dropna()
+            df_bh_30 = df_bh.tail(30).copy()
+            df_bh_7 = df_bh.tail(7).copy()
+            q_30_val = pd.to_numeric(df_bh_30["q_entrada_prom_ls"], errors="coerce").dropna()
+            q_7_val = pd.to_numeric(df_bh_7["q_entrada_prom_ls"], errors="coerce").dropna()
+            c_30_val = pd.to_numeric(df_bh_30["cota_prom_msnm"], errors="coerce").dropna()
+
+            kb1, kb2, kb3, kb4 = st.columns(4)
+            kb1.metric("🗓️ Días Automáticos 2026", f"{len(df_bh)} días", delta=f"{df_bh['fecha'].iloc[0]} → {df_bh['fecha'].iloc[-1]}", delta_color="off")
+            kb2.metric("📥 Recarga Media 7d", f"{q_7_val.mean():,.0f} L/s" if not q_7_val.empty else "N/D", delta="dV/dt BigQuery", delta_color="off")
+            kb3.metric("📥 Recarga Media 30d", f"{q_30_val.mean():,.0f} L/s" if not q_30_val.empty else "N/D", delta=f"Media 2026: {q_ent_ser.mean():,.0f} L/s" if not q_ent_ser.empty else "N/D", delta_color="off")
+            kb4.metric("🌊 Cota Media 30d", f"{c_30_val.mean():.2f} msnm" if not c_30_val.empty else "N/D", delta=f"Cota hoy: {cota_embalse_act:.2f} msnm", delta_color="off")
+
+            # Lluvia diaria promedio de las 3 centinelas del Sistema Tona (últimos 30d)
+            lluvia_por_fecha = {}
+            for cent_n in CENTINELAS_SISTEMA_TONA.values():
+                for reg_c in meteo_30d.get(cent_n, {"registros": []})["registros"]:
+                    lv = reg_c.get("lluvia_mm")
+                    if lv is not None:
+                        lluvia_por_fecha.setdefault(reg_c["fecha"], []).append(float(lv))
+            df_bh_30["lluvia_tona_mm"] = [
+                round(sum(lluvia_por_fecha[f]) / len(lluvia_por_fecha[f]), 2) if f in lluvia_por_fecha else None
+                for f in df_bh_30["fecha"]
+            ]
+
+            fig_emb_tona = make_subplots(specs=[[{"secondary_y": True}]])
+            fig_emb_tona.add_trace(
+                go.Bar(
+                    x=df_bh_30["fecha"], y=df_bh_30["lluvia_tona_mm"],
+                    name="Lluvia media 3 centinelas Tona (mm)",
+                    marker_color="rgba(56, 189, 248, 0.50)",
+                ),
+                secondary_y=True,
+            )
+            fig_emb_tona.add_trace(
+                go.Scatter(
+                    x=df_bh_30["fecha"], y=df_bh_30["q_entrada_prom_ls"],
+                    mode="lines+markers",
+                    name="Recarga media dV/dt Embalse (L/s)",
+                    line=dict(color="#00CC96", width=2.6),
+                ),
+                secondary_y=False,
+            )
+            fig_emb_tona.update_yaxes(title_text="Recarga Embalse dV/dt (L/s)", secondary_y=False)
+            fig_emb_tona.update_yaxes(title_text="Lluvia media centinelas (mm/día)", secondary_y=True, showgrid=False)
+            fig_emb_tona.update_layout(
+                title="🔗 Acoplamiento 30d: Lluvia Media Sistema Tona vs. Recarga Real dV/dt del Embalse",
+                xaxis_title="Fecha (COT)",
+                height=340,
+                template=PLOTLY_TEMPLATE_ACTIVO,
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            mostrar_grafica_plotly(fig_emb_tona, use_container_width=True)
+        else:
+            st.info("ℹ️ La serie diaria automática `v_balance_hidrico_embalse` no estuvo disponible en este instante; la operación en vivo continúa sin interrupciones.")
+
+        # --- Tarjetas por captación separadas por rol_embalse ---
+        st.markdown("#### C. Estado por Captación y Estación Centinela (separadas por rol frente al Embalse)")
+        cols_ap = st.columns(3)
+        for i_ap, cid in enumerate(SISTEMA_TONA_IDS):
+            meta_c = CATALOGO_CAPTACIONES_SEQUIA[cid]
+            cent_c = meta_c["centinela"]
+            bl_c = meteo_30d.get(cent_c, {"registros": [], "fuente": "Sin datos"})
+            al_c = evaluar_alerta_captacion_con_centinela(
+                id_captacion=cid,
+                registros_centinela=bl_c["registros"],
+                q_actual_ls=None,
+                mes=mes_hoy,
+            )
+            c_cls = mapa_clase_card.get(al_c["color_semaforo"], "card-scada-gray")
+            b_cls = mapa_beacon.get(al_c["color_semaforo"], "beacon-gray")
+            ds_c = al_c["riesgo_centinela"].get("dias_secos_consecutivos")
+            nr_c = al_c["riesgo_centinela"].get("nivel_riesgo")
+            with cols_ap[i_ap]:
+                st.markdown(
+                    f'<div class="{c_cls}" style="padding:12px 14px; min-height:190px;">'
+                    f'<div style="display:flex; justify-content:space-between; align-items:center;">'
+                    f'<strong style="font-size:13.5px; color:#F8FAFC;">{meta_c["nombre"]}</strong>'
+                    f'<span class="{b_cls}"></span></div>'
+                    f'<div style="font-size:10.5px; color:#7DD3FC; margin-top:2px;">APORTANTE EMBALSE TONA • Centinela: {cent_c.replace("_", " ")}</div>'
+                    f'<div style="font-size:13px; font-weight:800; color:#F8FAFC; margin:6px 0;">{al_c["nivel_alerta"]} '
+                    f'<span style="font-size:11px; font-weight:600; color:#CBD5E1;">({al_c["estado_captacion"]})</span></div>'
+                    f'<div style="font-size:11.5px; color:#E2E8F0; line-height:1.5;">'
+                    f'• <strong>Últ. hist. ref.:</strong> <code>{al_c["ultimo_caudal_historico_ls"]:,.2f} L/s</code> ({al_c["ultima_fecha_caudal_historica"]})<br>'
+                    f'• <strong>Centinela:</strong> {nr_c} • Racha seca <code>{ds_c if ds_c is not None else "N/D"} d</code><br>'
+                    f'• <strong>Régimen Maillet:</strong> <code>{al_c["recomendacion_regimen"]}</code> (α={al_c["alpha_recomendado"]:.4f} d⁻¹)<br>'
+                    f'• <strong>Fuente centinela:</strong> {bl_c["fuente"]}'
+                    f'</div></div>',
+                    unsafe_allow_html=True,
+                )
+
+        st.markdown("")
+        c_ind, c_rec = st.columns(2)
+        bl_flo = meteo_30d.get("La_Mariana", {"registros": [], "fuente": "Sin datos"})
+        al_flo = evaluar_alerta_captacion_con_centinela("FLORIDA", bl_flo["registros"], q_actual_ls=None, mes=mes_hoy)
+        ds_flo = al_flo["riesgo_centinela"].get("dias_secos_consecutivos")
+        with c_ind:
+            st.markdown(
+                f'<div class="{mapa_clase_card.get(al_flo["color_semaforo"], "card-scada-gray")}" style="padding:12px 15px; min-height:155px;">'
+                f'<div style="display:flex; justify-content:space-between; align-items:center;">'
+                f'<strong style="font-size:13.5px; color:#F8FAFC;">Florida — Río Frío (Cuenca Independiente)</strong>'
+                f'<span class="{mapa_beacon.get(al_flo["color_semaforo"], "beacon-gray")}"></span></div>'
+                f'<div style="font-size:10.5px; color:#FBBF24; margin-top:2px;">NO drena al Embalse Tona • Destino: PTAP Floridablanca • Centinela: La Mariana</div>'
+                f'<div style="font-size:12px; color:#E2E8F0; margin-top:6px; line-height:1.5;">'
+                f'• <strong>Estado:</strong> {al_flo["nivel_alerta"]} ({al_flo["estado_captacion"]}) &nbsp;|&nbsp; '
+                f'<strong>Régimen:</strong> <code>{al_flo["recomendacion_regimen"]}</code><br>'
+                f'• <strong>Últ. hist. ref.:</strong> <code>{al_flo["ultimo_caudal_historico_ls"]:,.2f} L/s</code> ({al_flo["ultima_fecha_caudal_historica"]} — corte de serie)<br>'
+                f'• <strong>Centinela La Mariana:</strong> {al_flo["riesgo_centinela"].get("nivel_riesgo")} • Racha seca <code>{ds_flo if ds_flo is not None else "N/D"} d</code> ({bl_flo["fuente"]})'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+
+        meta_maj = CATALOGO_CAPTACIONES_SEQUIA["MAJADAS"]
+        with c_rec:
+            q_m_txt = f"{q_maj_vivo:,.1f} L/s (en vivo FEWS/IDEAM)" if q_maj_vivo is not None else f"{meta_maj['ultimo_caudal_ls']:,.2f} L/s ({meta_maj['ultima_fecha_caudal']} ref. hist.)"
+            st.markdown(
+                f'<div class="card-scada-green" style="padding:12px 15px; min-height:155px;">'
+                f'<div style="display:flex; justify-content:space-between; align-items:center;">'
+                f'<strong style="font-size:13.5px; color:#F8FAFC;">Majadas — Captación Bosconia (Cuenca Receptora)</strong>'
+                f'<span class="beacon-green"></span></div>'
+                f'<div style="font-size:10.5px; color:#7DD3FC; margin-top:2px;">RECEPTORA APOYO CRC • Destino: PTAP Bosconia & PTAP RAD Angelinos</div>'
+                f'<div style="font-size:12px; color:#E2E8F0; margin-top:6px; line-height:1.5;">'
+                f'• <strong>Telemetría:</strong> ✅ Activa en vivo ({q_m_txt})<br>'
+                f'• <strong>Válvula CRC Bosconia (ET_FIT401):</strong> <code>{q_crc_actual_ls:,.1f} L/s</code><br>'
+                f'• <strong>Umbral apoyo ref.:</strong> <code>{meta_maj["umbral_alerta_default_ls"]:,.0f} L/s</code> (ver pestaña Calculadora CRC)'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+
+    # --- SUB-PESTAÑA 3: CURVA DE RECESIÓN DE MAILLET (5 CAPTACIONES) ---
     with t_mail:
+        opciones_mail = ["MAJADAS", "ARNANIA", "GOLONDRINAS", "CARRIZAL", "FLORIDA"]
+        est_mail = st.selectbox(
+            "Seleccione la captación para proyectar recesión de estiaje (Maillet):",
+            options=opciones_mail,
+            index=0,
+            format_func=lambda k: f"{CATALOGO_CAPTACIONES_SEQUIA[k]['nombre']} — {CATALOGO_CAPTACIONES_SEQUIA[k]['rol_embalse'].replace('_', ' ')}",
+            key="seq_f1_mail_est",
+        )
+        meta_m = CATALOGO_CAPTACIONES_SEQUIA[est_mail]
+        params_m = PARAMETROS_RECESION_CAPTACIONES[est_mail]
+        cent_m = meta_m["centinela"]
+        al_m = evaluar_alerta_captacion_con_centinela(
+            id_captacion=est_mail,
+            registros_centinela=meteo_30d.get(cent_m, {"registros": []})["registros"] if cent_m in meteo_30d else [],
+            q_actual_ls=None,
+            mes=mes_hoy,
+        )
+        if est_mail == "MAJADAS":
+            q_mail_default = round(q_maj_vivo, 1) if q_maj_vivo else 2300.0
+            umb_default = 1250
+            aviso_m = "Precargado con el último caudal vivo FEWS/IDEAM en Majadas."
+            umb_min, umb_max = 900, 2500
+        else:
+            q_mail_default = round(float(meta_m["ultimo_caudal_ls"]), 1)
+            umb_default = int(round(float(meta_m["umbral_alerta_default_ls"])))
+            aviso_m = f"RQ-30 pendiente: precargado con último caudal histórico ({meta_m['ultima_fecha_caudal']}). Puede digitar la lectura del día."
+            umb_min = max(10, int(round(params_m["q_base_min_ls"] * 0.5)))
+            umb_max = max(umb_default + 500, int(round(q_mail_default * 1.5)))
+
+        st.caption(
+            f"Rol: **{meta_m['rol_embalse'].replace('_', ' ')}** • Centinela: **{cent_m.replace('_', ' ')}** • "
+            f"Régimen sugerido por racha seca: **`{al_m['recomendacion_regimen']}`** (`α = {al_m['alpha_recomendado']:.4f} d⁻¹`) • {aviso_m}"
+        )
+
         cm1, cm2, cm3 = st.columns(3)
-        q_mail_default = round(q_maj_vivo, 1) if q_maj_vivo else 2300.0
         q_mail_in = cm1.number_input(
-            "Caudal actual Río Suratá — Majadas (L/s):",
-            min_value=100.0, max_value=50000.0, value=float(q_mail_default), step=50.0,
-            key="seq_f1_mail_q0",
-            help="Precargado con el último caudal vivo FEWS/IDEAM en Majadas. Puede ajustarlo para simular escenarios.",
+            f"Caudal actual {meta_m['nombre']} (L/s):",
+            min_value=1.0, max_value=50000.0, value=float(q_mail_default), step=25.0,
+            key=f"seq_f1_mail_q0_{est_mail}",
+            help=aviso_m,
         )
         umbral_mail = cm2.slider(
-            "Umbral de apoyo CRC (L/s):",
-            min_value=900, max_value=2500, value=1250, step=25,
-            key="seq_f1_mail_umb",
-            help="Caudal de referencia en Majadas por debajo del cual se requiere apoyo desde la válvula CRC Bosconia.",
+            "Umbral de alerta / apoyo (L/s):",
+            min_value=umb_min, max_value=umb_max, value=min(max(umb_default, umb_min), umb_max), step=10,
+            key=f"seq_f1_mail_umb_{est_mail}",
+            help="Caudal de referencia por debajo del cual se activa alerta operativa o apoyo.",
         )
         horiz_mail = cm3.slider(
             "Horizonte de proyección (días):",
@@ -11724,6 +12022,7 @@ def render_centro_comando_sequia_fase1(
             q_actual_ls=q_mail_in,
             dias_horizonte=horiz_mail,
             umbral_apoyo_ls=float(umbral_mail),
+            estacion=est_mail,
         )
         km1, km2, km3, km4 = st.columns(4)
         km1.metric("📅 Proyección Día 7", f"{res_mail['q_7d_tipico_ls']:,.1f} L/s", delta=f"Severo: {res_mail['q_7d_severo_ls']:,.1f} L/s", delta_color="off")
@@ -11753,10 +12052,10 @@ def render_centro_comando_sequia_fase1(
             line=dict(color="#FB923C", width=2.6, dash="dash"),
             fill="tonexty", fillcolor="rgba(251, 146, 60, 0.14)",
         ))
-        fig_mail.add_hline(y=umbral_mail, line_dash="dot", line_color="#FF4B4B", annotation_text=f"Umbral apoyo CRC: {umbral_mail:,.0f} L/s")
-        fig_mail.add_hline(y=PARAMETROS_RECESION_MAJADAS["q_base_min_ls"], line_dash="dashdot", line_color="#94A3B8", annotation_text=f"Piso físico El Niño 2024: {PARAMETROS_RECESION_MAJADAS['q_base_min_ls']:,.1f} L/s")
+        fig_mail.add_hline(y=umbral_mail, line_dash="dot", line_color="#FF4B4B", annotation_text=f"Umbral alerta: {umbral_mail:,.0f} L/s")
+        fig_mail.add_hline(y=params_m["q_base_min_ls"], line_dash="dashdot", line_color="#94A3B8", annotation_text=f"Piso físico ({params_m['q_base_min_fecha']}): {params_m['q_base_min_ls']:,.1f} L/s")
         fig_mail.update_layout(
-            title="📉 Curva de Recesión de Estiaje de Maillet — Río Suratá (Majadas, sin lluvia)",
+            title=f"📉 Curva de Recesión de Estiaje de Maillet — {meta_m['nombre']} (R² med={params_m['r2_mediano']:.2f}, n={params_m['n_tramos']} tramos)",
             xaxis_title="Días hacia adelante sin lluvia efectiva",
             yaxis_title="Caudal Proyectado (L/s)",
             height=350,
@@ -11766,9 +12065,20 @@ def render_centro_comando_sequia_fase1(
         mostrar_grafica_plotly(fig_mail, use_container_width=True)
         st.caption(res_mail["nota_tecnica"])
 
-    # --- SUB-PESTAÑA 3: TERMÓMETRO DE SEVERIDAD DE SEQUÍA ---
+    # --- SUB-PESTAÑA 4: TERMÓMETRO DE SEVERIDAD DE SEQUÍA (5 CAPTACIONES + SISTEMA TONA) ---
     with t_term:
-        mes_hoy = datetime.now(colombia_tz).month
+        opciones_term = ["MAJADAS", "SISTEMA_TONA", "ARNANIA", "GOLONDRINAS", "CARRIZAL", "FLORIDA"]
+        est_term = st.selectbox(
+            "Seleccione la captación o sistema para evaluar en el Termómetro de Sequía:",
+            options=opciones_term,
+            index=0,
+            format_func=lambda k: (
+                "Sistema Tona (Suma ARNANIA + GOLONDRINAS + CARRIZAL → Embalse)"
+                if k == "SISTEMA_TONA"
+                else f"{CATALOGO_CAPTACIONES_SEQUIA[k]['nombre']} — {CATALOGO_CAPTACIONES_SEQUIA[k]['rol_embalse'].replace('_', ' ')}"
+            ),
+            key="seq_f1_term_est",
+        )
         lluvias_par = []
         for est_par in ("Yerbabuena", "Monsalve", "La_Mariana"):
             bl_p = meteo_30d.get(est_par, {"registros": []})
@@ -11777,15 +12087,42 @@ def render_centro_comando_sequia_fase1(
                 lluvias_par.append(ri_p["lluvia_acum_30d_mm"])
         lluvia_30d_par = round(sum(lluvias_par) / len(lluvias_par), 1) if lluvias_par else None
 
-        res_term = evaluar_termometro_sequia(
-            q_actual_ls=q_maj_vivo,
-            mes=mes_hoy,
-            lluvia_30d_mm=lluvia_30d_par,
-        )
+        if est_term == "MAJADAS":
+            q_term_eval = q_maj_vivo
+            pct_dict = PERCENTILES_MENSUALES_MAJADAS
+            en15 = EPISODIOS_EL_NINO_MAJADAS["2015-2016"]
+            en23 = EPISODIOS_EL_NINO_MAJADAS["2023-2024"]
+            tit_term = "MAJADAS (2010–2026)"
+            res_term = evaluar_termometro_sequia(q_actual_ls=q_term_eval, mes=mes_hoy, lluvia_30d_mm=lluvia_30d_par, estacion="MAJADAS")
+        elif est_term == "SISTEMA_TONA":
+            q_term_eval = st.number_input(
+                "Suma actual Sistema Tona (L/s) — referencia histórica editable (2026-11-30: 1,708.35 L/s):",
+                min_value=1.0, max_value=50000.0, value=1708.35, step=25.0,
+                key="seq_f1_term_q_SISTEMA_TONA",
+            )
+            pct_dict = PERCENTILES_MENSUALES_SISTEMA_TONA
+            en15 = {"min_ls": 799.22, "fecha_min": "2016-03-29"}
+            en23 = {"min_ls": 1311.23, "fecha_min": "2024-12-23"}
+            tit_term = "SISTEMA TONA (2013–2026 • n=4,946 días)"
+            res_term = evaluar_termometro_sequia(
+                q_actual_ls=q_term_eval, mes=mes_hoy, lluvia_30d_mm=lluvia_30d_par,
+                percentiles_mensuales=PERCENTILES_MENSUALES_SISTEMA_TONA,
+            )
+        else:
+            meta_t = CATALOGO_CAPTACIONES_SEQUIA[est_term]
+            q_term_eval = st.number_input(
+                f"Caudal {meta_t['nombre']} (L/s) — RQ-30 pendiente, ref. histórica editable ({meta_t['ultima_fecha_caudal']}):",
+                min_value=1.0, max_value=50000.0, value=float(meta_t["ultimo_caudal_ls"]), step=10.0,
+                key=f"seq_f1_term_q_{est_term}",
+            )
+            pct_dict = PERCENTILES_MENSUALES_CAPTACIONES[est_term]
+            en15 = EPISODIOS_EL_NINO_CAPTACIONES[est_term]["2015-2016"]
+            en23 = EPISODIOS_EL_NINO_CAPTACIONES[est_term]["2023-2024"]
+            tit_term = f"{meta_t['nombre']} ({PARAMETROS_RECESION_CAPTACIONES[est_term]['periodo_calibracion']})"
+            res_term = evaluar_termometro_sequia(q_actual_ls=q_term_eval, mes=mes_hoy, lluvia_30d_mm=lluvia_30d_par, estacion=est_term)
+
         card_t = mapa_clase_card.get(res_term["color_semaforo"], "card-scada-gray")
         beac_t = mapa_beacon.get(res_term["color_semaforo"], "beacon-gray")
-        en15 = EPISODIOS_EL_NINO_MAJADAS["2015-2016"]
-        en23 = EPISODIOS_EL_NINO_MAJADAS["2023-2024"]
         pct_txt = f"P{res_term['percentil_aprox']:.1f}" if res_term["percentil_aprox"] is not None else "N/D"
         def_txt = f"{res_term['deficit_vs_p50_pct']:+.1f}%" if res_term["deficit_vs_p50_pct"] is not None else "N/D"
         st.markdown(
@@ -11805,26 +12142,27 @@ def render_centro_comando_sequia_fase1(
 
         meses_num = list(range(1, 13))
         meses_lbl = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
-        p10_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p10_ls"] for m in meses_num]
-        p25_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p25_ls"] for m in meses_num]
-        p50_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p50_ls"] for m in meses_num]
-        p75_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p75_ls"] for m in meses_num]
-        p90_l = [PERCENTILES_MENSUALES_MAJADAS[m]["p90_ls"] for m in meses_num]
+        p10_l = [pct_dict[m]["p10_ls"] for m in meses_num]
+        p25_l = [pct_dict[m]["p25_ls"] for m in meses_num]
+        p50_l = [pct_dict[m]["p50_ls"] for m in meses_num]
+        p75_l = [pct_dict[m]["p75_ls"] for m in meses_num]
+        p90_l = [pct_dict[m]["p90_ls"] for m in meses_num]
         fig_term = go.Figure()
         fig_term.add_trace(go.Scatter(x=meses_lbl, y=p90_l, mode="lines", name="P90 (Alto)", line=dict(color="rgba(56,189,248,0.45)", width=1)))
         fig_term.add_trace(go.Scatter(x=meses_lbl, y=p75_l, mode="lines", name="P75", line=dict(color="#38BDF8", width=1.2), fill="tonexty", fillcolor="rgba(56,189,248,0.10)"))
         fig_term.add_trace(go.Scatter(x=meses_lbl, y=p50_l, mode="lines+markers", name="P50 (Mediana Normal)", line=dict(color="#00CC96", width=2.8)))
         fig_term.add_trace(go.Scatter(x=meses_lbl, y=p25_l, mode="lines", name="P25 (Bajo)", line=dict(color="#FFBB00", width=1.6, dash="dot")))
         fig_term.add_trace(go.Scatter(x=meses_lbl, y=p10_l, mode="lines", name="P10 (Sequía Extrema)", line=dict(color="#FF4B4B", width=2.0, dash="dash"), fill="tonexty", fillcolor="rgba(255,75,75,0.12)"))
-        if q_maj_vivo is not None:
+        if q_term_eval is not None:
+            etiq_pt = f"Hoy: {q_term_eval:,.0f}" if est_term == "MAJADAS" else f"Eval: {q_term_eval:,.0f}"
             fig_term.add_trace(go.Scatter(
-                x=[meses_lbl[mes_hoy - 1]], y=[q_maj_vivo], mode="markers+text",
-                name=f"Majadas Hoy ({q_maj_vivo:,.0f} L/s)",
-                text=[f"Hoy: {q_maj_vivo:,.0f}"], textposition="top center",
+                x=[meses_lbl[mes_hoy - 1]], y=[q_term_eval], mode="markers+text",
+                name=f"{est_term} ({q_term_eval:,.0f} L/s)",
+                text=[etiq_pt], textposition="top center",
                 marker=dict(size=14, color="#FFFFFF", symbol="diamond", line=dict(color="#FF4B4B", width=2.5)),
             ))
         fig_term.update_layout(
-            title="🌡️ Banda Mensual de Percentiles Históricos — MAJADAS (2010–2026) vs. Caudal Actual",
+            title=f"🌡️ Banda Mensual de Percentiles Históricos — {tit_term} vs. Caudal Evaluado",
             xaxis_title="Mes calendario",
             yaxis_title="Caudal diario (L/s)",
             height=360,
@@ -11833,7 +12171,7 @@ def render_centro_comando_sequia_fase1(
         )
         mostrar_grafica_plotly(fig_term, use_container_width=True)
 
-    # --- SUB-PESTAÑA 4: CALCULADORA DE APOYO OPERATIVO CRC BOSCONIA ---
+    # --- SUB-PESTAÑA 5: CALCULADORA DE APOYO OPERATIVO CRC BOSCONIA ---
     with t_crc:
         cc1, cc2, cc3 = st.columns(3)
         q_crc_maj_def = round(q_maj_vivo, 1) if q_maj_vivo else 2300.0
@@ -14304,6 +14642,53 @@ with tab_matematica:
         })
 
         st.dataframe(df_tabla_maj, use_container_width=True, hide_index=True)
+
+    with st.expander("🛡️ 8. Fundamento Matemático, Estadístico e Histórico — Paquete Sequía (Fases 1 y 1.5)", expanded=False):
+        st.markdown(r"""
+        **1. Ley Exponencial de Recesión de Estiaje de Maillet (`modulo_sequia_fase1.py`, 37/37 pruebas PASS):**
+
+        $$Q(t) = \max\!\left(q_{\text{base,min}}, \; Q_0 \cdot e^{-\alpha \cdot t}\right) \qquad \Longleftrightarrow \qquad \ln\!\left(\frac{Q(t)}{Q_0}\right) = -\alpha \cdot t$$
+
+        * **Criterio de segmentación:** tramos diarios continuos con tolerancia de ascenso $\le 1\%$, longitud $\ge 7\text{ días}$ y caudal inicial $Q_0 \le P_{75}$ de la serie diaria limpia para aislar estiajes base y excluir picos de lluvia/crecidas.
+        * **Regímenes operativos:** $\alpha_{\text{típico}}$ corresponde a la **mediana** de los tramos válidos; $\alpha_{\text{severo}}$ corresponde al **percentil $P_{85}$** (escenario conservador de contingencia). El límite inferior $q_{\text{base,min}}$ impide proyectar caudales artificialmente cercanos a cero.
+
+        **2. Percentiles Empíricos Mensuales ($P_{10}\text{–}P_{90}$) y Termómetro de Severidad:**
+
+        * Cuantiles empíricos con interpolación lineal sobre los días válidos de cada mes calendario (`NORMAL`: $\ge P_{25}$, `BAJO`: $P_{15}\text{–}P_{25}$ / déficit moderado, `ESTIAJE_SEVERO`: $P_{10}\text{–}P_{15}$, `SEQUIA_EXTREMA`: $< P_{10}$). Déficit relativo: $\Delta P_{50} = \frac{P_{50} - Q_{\text{actual}}}{P_{50}} \times 100\%$.
+
+        **3. Índice Orientativo de Riesgo de Incendio y Racha Seca ($< 1\text{ mm}$):**
+
+        $$I_{\text{inc}} = \text{clip}_{[0,100]}\!\left(0.30\,S_{\text{racha}} + 0.25\,S_{\text{HR}} + 0.25\,S_{T} + 0.20\,S_{V}\right)$$
+
+        * Si falta alguna variable meteorológica en los últimos 7 días válidos, la ponderación se **renormaliza solo con las variables disponibles** (nunca se rellenan datos ausentes con `0`). La racha seca cuenta días consecutivos con lluvia $< 1.0\text{ mm}$.
+
+        **4. Balance Operativo `CRC Bosconia` y Acoplamiento Hidrológico `Sistema Tona → Embalse Tona`:**
+
+        * **Apoyo `CRC Bosconia`:** $Q_{\text{apoyo}} = \max\!\left(0,\; Q_{\text{dem}} + Q_{\text{rem}} - Q_{\text{Majadas}}\right)$; balance neto del vaso $Q_{\text{vaso}} = Q_{\text{entrada,IA}} - Q_{\text{apoyo}} - 51\text{ L/s}$ (filtraciones), tasa $\Delta h = Q_{\text{vaso}} \cdot 86.4 / (\text{m}^3/\text{cm})$.
+        * **Acoplamiento `Sistema Tona`:** la suma diaria $Q_{\text{Tona}}(t) = Q_{\text{Arnania}}(t) + Q_{\text{Golondrinas}}(t) + Q_{\text{Carrizal}}(t)$ solo se evalúa cuando las **3 series tienen dato válido** ($n = 4{,}946$ días); sus remanentes se reflejan en la **recarga real $dV/dt$** (`v_balance_hidrico_embalse`). **`FLORIDA`** (`Río Frío → PTAP Floridablanca`) es cuenca independiente y **`MAJADAS`** (`Captación Bosconia`) es receptora de apoyo `CRC`.
+
+        **5. Auditoría y Criterios de Calidad de los Datos Históricos (`caudales_todas_estaciones.csv`):**
+
+        * **Ceros o valores $\le 0$:** `0` registros en las 5 captaciones.
+        * **Días faltantes preservados como `NULL`:** `CARRIZAL` (`136` días), `FLORIDA` (`85` días en serie bruta) y `Sistema Tona` (`136` días por intersección).
+        * **Outlier excluido solo de calibración en `FLORIDA`:** `2020-01-27 = 106,443.31 L/s` ($\approx 36\times P_{99}$ crudo y $10.7\times$ el segundo mayor). El CSV fuente se conserva intacto ($n_{\text{cal}} = 4{,}387$). Su serie diaria corta el **`2025-03-31`**.
+        """)
+
+        df_fund_seq = pd.DataFrame([
+            ["MAJADAS", "RECEPTORA_APOYO_CRC", "2010-01-01 → 2026-11-30", 6178, "0.0671", "0.1171", "0.940", "63 / 137", "1,194.42 (2024-05-12)", "314,118.00 (2011-05-17)", "1,437.26 / 1,194.42", "<P25: 96d • <P10: 52d • >P75: 124d"],
+            ["ARNANIA", "APORTANTE_EMBALSE_TONA", "2013-01-01 → 2026-11-30", 5082, "0.0146", "0.0334", "0.517", "155 / 235", "251.49 (2026-08-03)", "6,770.54 (2013-05-06)", "265.78 / 377.15", "<P25: 195d • <P10: 168d • >P75: 213d"],
+            ["GOLONDRINAS", "APORTANTE_EMBALSE_TONA", "2013-01-01 → 2026-11-30", 5082, "0.0185", "0.0417", "0.610", "144 / 230", "45.06 (2025-12-01)", "14,854.96 (2021-05-04)", "187.28 / 229.60", "<P25: 135d • <P10: 92d • >P75: 92d"],
+            ["CARRIZAL", "APORTANTE_EMBALSE_TONA", "2013-01-01 → 2026-11-30", 4946, "0.0082", "0.0289", "0.401", "137 / 203", "303.00 (2014-04-01)", "25,863.56 (2013-05-07)", "329.94 / 664.85", "<P25: 155d • <P10: 109d • >P75: 365d"],
+            ["FLORIDA", "CUENCA_INDEPENDIENTE", "2013-01-01 → 2025-03-31", 4387, "0.0236", "0.0551", "0.411", "107 / 190", "345.11 (2024-02-16)", "9,989.24 (2022-04-25)", "382.00 / 345.11", "<P25: 107d • <P10: 48d • >P75: 263d"],
+            ["SISTEMA TONA (Suma 3)", "CONJUNTA → EMBALSE TONA", "2013-01-01 → 2026-11-30", 4946, "N/A", "N/A", "N/A", "Suma real", "799.22 (2016-03-29)", "39,515.99 (2021-05-05)", "799.22 / 1,311.23", "<P25: 190d • <P10: 96d • >P75: 365d"],
+        ], columns=[
+            "Estación / Sistema", "Rol Embalse", "Período", "n días",
+            "α típico (d⁻¹)", "α severo P85", "R² med.", "Tramos vál./det.",
+            "Mín. hist. L/s (fecha)", "Máx. hist. L/s (fecha)",
+            "El Niño 15–16 / 23–24", "Rachas máx. seca / húmeda",
+        ])
+        st.dataframe(df_fund_seq, use_container_width=True, hide_index=True)
+        st.caption("Nota: los umbrales iniciales de alerta por captación y riesgo de incendio son orientativos; se validarán en campo al conectar los sensores físicos RQ-30.")
 
 # ============================================================
 
