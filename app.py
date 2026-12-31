@@ -11521,6 +11521,7 @@ def consultar_meteo_diaria_30d_sequia_amb() -> dict:
                 id_estacion,
                 fecha_col,
                 CASE
+                    WHEN hum IS NULL OR hum <= 1.0 THEN NULL
                     WHEN precip IS NULL OR precip < 0 OR precip > 95 THEN NULL
                     WHEN prev_t IS NOT NULL AND prev_h IS NOT NULL
                          AND ABS(IFNULL(temp, 0) - prev_t) < 0.0001
@@ -11576,14 +11577,45 @@ def consultar_meteo_diaria_30d_sequia_amb() -> dict:
         regs_bq = por_est.get(est_id, [])
         dias_rec_val = sum(
             1 for r in regs_bq
-            if r["fecha"] >= hace_7d and (r["lluvia_mm"] is not None or r["hr_min_pct"] is not None or r["temp_max_c"] is not None)
+            if r["fecha"] >= hace_7d and r["hr_min_pct"] is not None and r["temp_max_c"] is not None
+        )
+        dias_30_val = sum(
+            1 for r in regs_bq
+            if r["hr_min_pct"] is not None and r["temp_max_c"] is not None
         )
         if dias_rec_val >= 5:
-            salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery"}
+            if dias_30_val >= 25 or not (lat and lon):
+                salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery"}
+            else:
+                regs_sat = _consultar_open_meteo_diario_30d(lat, lon)
+                if regs_sat:
+                    bq_por_f = {r["fecha"]: r for r in regs_bq}
+                    combinados = []
+                    for rs in regs_sat:
+                        rb = bq_por_f.get(rs["fecha"])
+                        if rb is not None and rb["hr_min_pct"] is not None and rb["temp_max_c"] is not None:
+                            combinados.append({
+                                "fecha": rb["fecha"],
+                                "lluvia_mm": rb["lluvia_mm"] if rb["lluvia_mm"] is not None else rs["lluvia_mm"],
+                                "hr_min_pct": rb["hr_min_pct"],
+                                "temp_max_c": rb["temp_max_c"],
+                                "viento_max_kmh": rb["viento_max_kmh"] if rb["viento_max_kmh"] is not None else rs["viento_max_kmh"],
+                            })
+                        else:
+                            combinados.append(rs)
+                    salida[est_id] = {
+                        "registros": combinados,
+                        "fuente": "Sensor Físico BigQuery + Gemelo Digital Open-Meteo",
+                    }
+                else:
+                    salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery (parcial)"}
         elif lat and lon:
             regs_sat = _consultar_open_meteo_diario_30d(lat, lon)
             if regs_sat:
-                salida[est_id] = {"registros": regs_sat, "fuente": "Respaldo Satelital Open-Meteo"}
+                salida[est_id] = {
+                    "registros": regs_sat,
+                    "fuente": "Gemelo Digital Open-Meteo (Estación en mantenimiento / OVP)",
+                }
             else:
                 salida[est_id] = {"registros": regs_bq, "fuente": "Sensor Físico BigQuery (parcial)"}
         else:
