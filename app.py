@@ -11834,6 +11834,8 @@ def render_centro_comando_sequia_fase1(
     hidro_embalse_act: dict,
     q_entrada_ia_ls: float,
     q_crc_actual_ls: float,
+    es_dv_dt_real: bool = True,
+    txt_origen_recarga: str = "",
 ):
     """Renderiza las 6 sub-pestañas calibradas de las Fases 1 y 1.5 contra la sequía + Radar NASA FIRMS."""
     st.markdown("---")
@@ -12098,10 +12100,10 @@ def render_centro_comando_sequia_fase1(
         )
         layout_kw = dict(
             title="🛰️ Mapa Satelital de Calor NASA FIRMS (VIIRS 375 m) & 17 Nodos Oficiales amb",
-            height=470,
-            margin=dict(l=0, r=0, t=42, b=0),
+            height=490,
+            margin=dict(l=0, r=0, t=46, b=56),
             template=PLOTLY_TEMPLATE_ACTIVO,
-            legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
+            legend=dict(orientation="h", yanchor="top", y=-0.02, xanchor="center", x=0.5),
         )
         if usar_scattermap:
             layout_kw["map"] = map_cfg
@@ -12130,8 +12132,9 @@ def render_centro_comando_sequia_fase1(
 
         st.caption(
             "Nota técnica: los satélites polares VIIRS (Suomi-NPP, NOAA-20, NOAA-21) barren Colombia aproximadamente entre "
-            "01:00–02:30 y 13:00–14:30 COT. Incendios pequeños, bajo nubosidad o controlados entre pasadas pueden no aparecer en satélite; "
-            "por ello se recomienda complementar esta vigilancia con el registro manual en terreno (riesgo post-incendio de ceniza/turbiedad)."
+            "01:00–02:30 y 13:00–14:30 COT. Incendios pequeños, bajo nubosidad o controlados entre pasadas pueden no aparecer en satélite. "
+            "Mantenga diferenciada la lectura de foco satelital confirmado frente al riesgo meteorológico modelado; "
+            "se recomienda complementar con bitácora de verificación en campo (falsos positivos y riesgo post-incendio de ceniza/turbiedad)."
         )
 
     # --- SUB-PESTAÑA 3: AFLUENTES EMBALSE (SISTEMA TONA) & CAPTACIONES RQ-30 ---
@@ -12193,6 +12196,11 @@ def render_centro_comando_sequia_fase1(
             else "Pendiente RQ-30 (no se rellena con 0)"
         )
         motivos_html = " • ".join(salud_tona["motivos_estado"]) if salud_tona["motivos_estado"] else "Sin alertas activas."
+        etq_recarga_tona = (
+            "Recarga viva medida (dV/dt)"
+            if es_dv_dt_real
+            else "Recarga estimada (Modelo de atribución IA — sin dV/dt medido)"
+        )
         st.markdown(
             f'<div class="{card_st}" style="padding:14px 18px; margin-bottom:12px;">'
             f'<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">'
@@ -12203,15 +12211,20 @@ def render_centro_comando_sequia_fase1(
             f'<span style="font-size:12px; color:#7DD3FC;">Centinelas válidas: <strong>{len(salud_tona["centinelas_disponibles"])}/3</strong></span>'
             f'</div>'
             f'<div style="font-size:12.5px; color:#E2E8F0; margin-top:7px; line-height:1.55;">'
-            f'• <strong>Recarga viva IA (dV/dt):</strong> <code>{q_entrada_ia_ls:,.1f} L/s</code> ({salud_tona["recarga_estado"]}) &nbsp;|&nbsp; '
+            f'• <strong>{etq_recarga_tona}:</strong> <code>{q_entrada_ia_ls:,.1f} L/s</code> ({salud_tona["recarga_estado"]}) &nbsp;|&nbsp; '
             f'<strong>Suma Sistema Tona:</strong> <code>{suma_st_txt}</code><br>'
             f'• <strong>Motivos:</strong> {motivos_html}<br>'
             f'• <strong>Recomendación:</strong> {salud_tona["recomendacion_operativa"]}'
             f'</div></div>',
             unsafe_allow_html=True,
         )
-        if salud_tona["limitaciones"]:
-            st.caption("ℹ️ Limitaciones transparentes: " + " | ".join(salud_tona["limitaciones"]))
+        notas_lim = list(salud_tona["limitaciones"])
+        if not es_dv_dt_real:
+            notas_lim.append(f"Fuente de recarga actual: {txt_origen_recarga or 'modelo de atribución IA (sin derivada batimétrica dV/dt medida)'}")
+        elif txt_origen_recarga:
+            notas_lim.append(f"Origen recarga: {txt_origen_recarga}")
+        if notas_lim:
+            st.caption("ℹ️ Trazabilidad y limitaciones: " + " | ".join(notas_lim))
 
         # --- Empalme con histórico automático v_balance_hidrico_embalse (BigQuery 2026) ---
         st.markdown("#### B. Empalme con Histórico Automático del Embalse (`v_balance_hidrico_embalse` • 2026)")
@@ -12369,7 +12382,11 @@ def render_centro_comando_sequia_fase1(
         if est_mail == "MAJADAS":
             q_mail_default = round(q_maj_vivo, 1) if q_maj_vivo else 2300.0
             umb_default = 1250
-            aviso_m = "Precargado con el último caudal vivo FEWS/IDEAM en Majadas."
+            aviso_m = (
+                "Precargado con el último caudal vivo FEWS/IDEAM en Majadas. "
+                "Umbral por defecto 1,250 L/s = 1,050 L/s (demanda ref. PTAP Bosconia) + 200 L/s (remanente mínimo); "
+                "en el catálogo general se conserva 1,200 L/s como tope de demanda de planta."
+            )
             umb_min, umb_max = 900, 2500
         else:
             q_mail_default = round(float(meta_m["ultimo_caudal_ls"]), 1)
@@ -12394,7 +12411,10 @@ def render_centro_comando_sequia_fase1(
             "Umbral de alerta / apoyo (L/s):",
             min_value=umb_min, max_value=umb_max, value=min(max(umb_default, umb_min), umb_max), step=10,
             key=f"seq_f1_mail_umb_{est_mail}",
-            help="Caudal de referencia por debajo del cual se activa alerta operativa o apoyo.",
+            help=(
+                "Majadas: 1,250 L/s = 1,050 L/s (demanda ref. PTAP Bosconia) + 200 L/s (remanente mínimo aguas abajo), "
+                "frente a 1,200 L/s del catálogo general (tope de demanda de planta). Otras captaciones: P10 histórico global preliminar."
+            ),
         )
         horiz_mail = cm3.slider(
             "Horizonte de proyección (días):",
@@ -12859,6 +12879,8 @@ with tab_embalse_2026:
         hidro_embalse_act=hidro_act_sim,
         q_entrada_ia_ls=q_entrada_ia_ls,
         q_crc_actual_ls=q_crc_telemetria_ls,
+        es_dv_dt_real=bool(bal_sim),
+        txt_origen_recarga=txt_origen_ia,
     )
 # ------------------------------------------------------------
 # TAB 3: RADAR SATELITAL & PRONÓSTICOS (72H • 7D • 15D • 30D)
