@@ -10621,6 +10621,7 @@ tab_situacion, tab_embalse_2026, tab_radar_72h, tab_series, tab_ia, tab_resumen_
 # ------------------------------------------------------------
 with tab_situacion:
     render_vista_combinada_ejecutiva_mimat(q_salida_crc_actual, expanded_red=False)
+    _slot_alerta_incendio_situacion = st.container()
     if not df_actual.empty:
         row = df_actual.iloc[0]
         st.subheader(f"📡 Telemetría en Vivo: {seleccion.replace('_', ' ')}")
@@ -12603,6 +12604,114 @@ def render_centro_comando_sequia_fase1(
         else:
             st.error(f"🚨 {res_crc['resumen_operativo']}")
 
+
+def render_alerta_global_incendios_firms_app(compacta: bool = True):
+    """
+    Banner global in-app de alertas de incendios combinando:
+    1) NASA FIRMS VIIRS 375 m (últimas 24h) con filtro anti-falsas alarmas
+       (confianza Alta/Nominal y FRP >= 2 MW; <3 km crítico, 3-5 km vigilancia).
+    2) Riesgo meteorológico de incendio (ALTO / EXTREMO) sobre los 6 nodos
+       con Gemelo Digital Open-Meteo para estaciones en mantenimiento/OVP.
+    """
+    if not MODULO_SEQUIA_FASE1_OK:
+        return
+    try:
+        res_f = consultar_focos_nasa_firms_amb(day_range=1, fecha_fin_iso="")
+    except Exception:
+        res_f = {"configurada": False, "focos": [], "fuentes_ok": [], "error": None}
+    try:
+        meteo_f = consultar_meteo_diaria_30d_sequia_amb()
+    except Exception:
+        meteo_f = {}
+
+    focos_filt = [
+        f for f in res_f.get("focos", [])
+        if f.get("confianza") in ("Alta", "Nominal")
+        and (f.get("frp_mw") is None or f.get("frp_mw") >= 2.0)
+    ]
+    focos_crit = [f for f in focos_filt if f.get("dist_km") is not None and f["dist_km"] < 3.0]
+    focos_vig = [f for f in focos_filt if f.get("dist_km") is not None and 3.0 <= f["dist_km"] <= 5.0]
+
+    orden_sev = {"SIN_DATOS": 0, "BAJO": 1, "MODERADO": 2, "ALTO": 3, "EXTREMO": 4}
+    peor_nom, peor_niv, peor_idx, peor_ds = "", "BAJO", None, None
+    for est_id, etq_est in ORDEN_PUNTOS_INCENDIO_SEQUIA:
+        bl = meteo_f.get(est_id, {"registros": []})
+        try:
+            ri = calcular_riesgo_incendio_y_racha_seca(bl["registros"], umbral_lluvia_seca_mm=1.0)
+        except Exception:
+            continue
+        nv = ri.get("nivel_riesgo", "SIN_DATOS")
+        if orden_sev.get(nv, 0) > orden_sev.get(peor_niv, 0):
+            peor_niv = nv
+            peor_nom = etq_est
+            peor_idx = ri.get("indice_incendio_0_100")
+            peor_ds = ri.get("dias_secos_consecutivos")
+
+    hay_alerta_met = peor_niv in ("ALTO", "EXTREMO")
+    hay_alerta = bool(focos_crit or focos_vig or hay_alerta_met)
+    if compacta and not hay_alerta:
+        return
+
+    if focos_crit or peor_niv == "EXTREMO":
+        cls_al, bcn_al = "card-scada-red", "beacon-red"
+        tit_al = "ALERTA CRÍTICA DE INCENDIO EN CUENCAS amb"
+    elif focos_vig or peor_niv == "ALTO":
+        cls_al, bcn_al = "card-scada-orange", "beacon-orange"
+        tit_al = "VIGILANCIA ACTIVA DE INCENDIO EN CUENCAS amb"
+    else:
+        cls_al, bcn_al = "card-scada-green", "beacon-green"
+        tit_al = "SIN ALERTAS ACTIVAS DE INCENDIO (SATÉLITE & RED METEOROLÓGICA)"
+
+    partes_txt = []
+    if focos_crit:
+        f0 = focos_crit[0]
+        frp_s = f"{f0['frp_mw']:.1f} MW" if f0.get("frp_mw") is not None else "N/D"
+        partes_txt.append(
+            f"<strong>🛰️ NASA FIRMS CRÍTICO:</strong> {len(focos_crit)} foco(s) a &lt; 3 km "
+            f"(más cercano: <code>{f0['dist_km']:.2f} km</code> de <strong>{f0['nodo_cercano']}</strong> • FRP <code>{frp_s}</code> • conf. {f0['confianza']})"
+        )
+    elif focos_vig:
+        f0 = focos_vig[0]
+        partes_txt.append(
+            f"<strong>🛰️ NASA FIRMS VIGILANCIA:</strong> {len(focos_vig)} foco(s) entre 3–5 km "
+            f"(más cercano: <code>{f0['dist_km']:.2f} km</code> de <strong>{f0['nodo_cercano']}</strong>)"
+        )
+    elif res_f.get("configurada") and not res_f.get("error"):
+        partes_txt.append("<strong>🛰️ NASA FIRMS (24h):</strong> 0 focos confiables (Alta/Nominal, FRP ≥ 2 MW) a ≤ 5 km de los 17 nodos amb")
+    elif not res_f.get("configurada"):
+        partes_txt.append("<strong>🛰️ NASA FIRMS:</strong> pendiente configurar <code>NASA_FIRMS_MAP_KEY</code> en Streamlit Secrets")
+
+    if hay_alerta_met:
+        idx_s = f"{peor_idx:.1f}/100" if peor_idx is not None else "N/D"
+        ds_s = f"{peor_ds} días secos" if peor_ds is not None else "N/D"
+        partes_txt.append(
+            f"<strong>🔥 Riesgo Meteorológico:</strong> <strong>{peor_niv} ({idx_s})</strong> en <strong>{peor_nom}</strong> ({ds_s})"
+        )
+    elif not compacta:
+        partes_txt.append(f"<strong>🔥 Riesgo Meteorológico:</strong> nivel máximo <strong>{peor_niv}</strong> en la red monitoreada")
+
+    pie_canal = (
+        " • Revise <strong>🌊 Gestión Embalse &amp; Sequía → 🛰️ Radar Incendios NASA FIRMS</strong>."
+        if compacta
+        else " • Alertas activas en la aplicación • Escalamiento SMS (Twilio — PTAP Floridablanca) reservado para siguiente etapa."
+    )
+    st.markdown(
+        f'<div class="{cls_al}" style="padding:11px 16px; margin:8px 0 12px 0;">'
+        f'<div style="display:flex; align-items:center; gap:8px;">'
+        f'<span class="{bcn_al}"></span>'
+        f'<strong style="font-size:13.5px; color:#F8FAFC;">{tit_al}</strong>'
+        f'</div>'
+        f'<div style="font-size:12.2px; color:#E2E8F0; margin-top:4px; line-height:1.5;">'
+        + "<br>".join(partes_txt)
+        + f'<span style="color:#94A3B8; font-size:11.3px;"><br>ℹ️ {pie_canal.lstrip(" • ")}</span>'
+        + '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+with _slot_alerta_incendio_situacion:
+    render_alerta_global_incendios_firms_app(compacta=True)
+
 # ------------------------------------------------------------
 # TAB 2: GESTIÓN EMBALSE & SEQUÍA 2026
 # ------------------------------------------------------------
@@ -14523,6 +14632,7 @@ with tab_ia:
 # TAB 5: PANEL DE ALERTA TEMPRANA Y VIGILANCIA DE CUENCAS
 # ------------------------------------------------------------
 with tab_resumen_alertas:
+    render_alerta_global_incendios_firms_app(compacta=False)
     render_panel_alertas_tempranas_sat()
 
 # ------------------------------------------------------------
