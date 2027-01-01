@@ -11453,17 +11453,25 @@ ORDEN_PUNTOS_INCENDIO_SEQUIA = [
 ]
 
 def _consultar_open_meteo_diario_30d(lat: float, lon: float) -> list:
-    """Obtiene hasta 30 días recientes diarios de Open-Meteo (sin rellenar None con 0)."""
+    """Obtiene hasta 30 días recientes diarios de Open-Meteo (con 1 reintento, sin rellenar None con 0)."""
+    url = (
+        "https://api.open-meteo.com/v1/forecast"
+        f"?latitude={lat}&longitude={lon}"
+        "&daily=precipitation_sum,temperature_2m_max,relative_humidity_2m_min,wind_speed_10m_max"
+        "&past_days=30&forecast_days=1&timezone=America/Bogota"
+    )
+    resp = None
+    for timeout_s in (8, 12):
+        try:
+            r = requests.get(url, timeout=timeout_s)
+            if r.status_code == 200:
+                resp = r
+                break
+        except Exception:
+            continue
+    if resp is None:
+        return []
     try:
-        url = (
-            "https://api.open-meteo.com/v1/forecast"
-            f"?latitude={lat}&longitude={lon}"
-            "&daily=precipitation_sum,temperature_2m_max,relative_humidity_2m_min,wind_speed_10m_max"
-            "&past_days=30&forecast_days=1&timezone=America/Bogota"
-        )
-        resp = requests.get(url, timeout=8)
-        if resp.status_code != 200:
-            return []
         d = resp.json().get("daily", {})
         times = d.get("time", []) or []
         precs = d.get("precipitation_sum", []) or []
@@ -11918,17 +11926,26 @@ def render_centro_comando_sequia_fase1(
             cols_inc = st.columns(3)
             for idx_c, (est_id, etq_est, fuente_txt, res_i) in enumerate(resultados_inc[row_ini:row_ini + 3]):
                 col_c = cols_inc[idx_c]
-                col_sem = res_i["color_semaforo"]
+                col_sem = res_i.get("color_semaforo", "gray")
                 card_cls = mapa_clase_card.get(col_sem, "card-scada-gray")
                 beac_cls = mapa_beacon.get(col_sem, "beacon-gray")
-                idx_txt = f"{res_i['indice_incendio_0_100']:.1f}/100" if res_i["indice_incendio_0_100"] is not None else "N/D"
-                ds_txt = f"{res_i['dias_secos_consecutivos']} días" if res_i["dias_secos_consecutivos"] is not None else "N/D"
-                l7_txt = f"{res_i['lluvia_acum_7d_mm']:.1f} mm" if res_i["lluvia_acum_7d_mm"] is not None else "N/D"
-                l30_txt = f"{res_i['lluvia_acum_30d_mm']:.1f} mm" if res_i["lluvia_acum_30d_mm"] is not None else "N/D"
-                hr_txt = f"{res_i['hr_min_pct']:.0f}%" if res_i["hr_min_pct"] is not None else "N/D"
-                tm_txt = f"{res_i['temp_max_c']:.1f}°C" if res_i["temp_max_c"] is not None else "N/D"
-                vm_txt = f"{res_i['viento_max_kmh']:.1f} km/h" if res_i["viento_max_kmh"] is not None else "N/D"
-                fact_html = "<br>• ".join(res_i["factores_activos"]) if res_i["factores_activos"] else "Sin factores críticos activos."
+                _idx_v = res_i.get("indice_incendio_0_100")
+                _ds_v = res_i.get("dias_secos_consecutivos")
+                _l7_v = res_i.get("lluvia_acum_7d_mm")
+                _l30_v = res_i.get("lluvia_acum_30d_mm")
+                _hr_v = res_i.get("hr_min_pct")
+                _tm_v = res_i.get("temp_max_c")
+                _vm_v = res_i.get("viento_max_kmh")
+                _niv_v = res_i.get("nivel_riesgo", "SIN_DATOS")
+                _fact_v = res_i.get("factores_activos") or []
+                idx_txt = f"{_idx_v:.1f}/100" if _idx_v is not None else "N/D"
+                ds_txt = f"{_ds_v} días" if _ds_v is not None else "N/D"
+                l7_txt = f"{_l7_v:.1f} mm" if _l7_v is not None else "N/D"
+                l30_txt = f"{_l30_v:.1f} mm" if _l30_v is not None else "N/D"
+                hr_txt = f"{_hr_v:.0f}%" if _hr_v is not None else "N/D"
+                tm_txt = f"{_tm_v:.1f}°C" if _tm_v is not None else "N/D"
+                vm_txt = f"{_vm_v:.1f} km/h" if _vm_v is not None else "N/D"
+                fact_html = "<br>• ".join(_fact_v) if _fact_v else "Sin factores críticos activos."
                 with col_c:
                     st.markdown(
                         f'<div class="{card_cls}" style="padding:13px 15px; min-height:225px;">'
@@ -11937,7 +11954,7 @@ def render_centro_comando_sequia_fase1(
                         f'<span class="{beac_cls}"></span>'
                         f'</div>'
                         f'<div style="font-size:11px; color:#94A3B8; margin-top:2px;">Fuente: {fuente_txt}</div>'
-                        f'<div style="font-size:20px; font-weight:900; color:#F8FAFC; margin:6px 0 4px 0;">{res_i["nivel_riesgo"]} '
+                        f'<div style="font-size:20px; font-weight:900; color:#F8FAFC; margin:6px 0 4px 0;">{_niv_v} '
                         f'<span style="font-size:13px; font-weight:700; color:#7DD3FC;">({idx_txt})</span></div>'
                         f'<div style="font-size:12px; color:#E2E8F0; line-height:1.5;">'
                         f'☀️ <strong>Racha seca:</strong> <code>{ds_txt}</code> (&lt;1 mm)<br>'
